@@ -18,14 +18,23 @@ module Types
       ids.map { |id| context.schema.object_from_id(id, context) }
     end
 
-    # Add root-level fields here.
-    # They will be entry points for queries on your schema.
+    field :pokemon, Types::PokemonBaseType, null: true,
+      description: "Find a Pokémon by slug" do
+      argument :slug, String, required: true
+    end
 
-    # TODO: remove me
-    field :test_field, String, null: false,
-      description: "An example field added by the generator"
-    def test_field
-      "Hello World!"
+    def pokemon(slug:)
+      PokemonBase.find_by(slug: slug)
+    end
+
+    field :pokemons, Types::PokemonBaseType.connection_type, null: false,
+      description: "Paginated Pokémon list with optional search and type filter" do
+      argument :search,       String, required: false, description: "Filter by name (case-insensitive)"
+      argument :pokemon_type, String, required: false, description: "Filter by type (e.g. fire, water)"
+    end
+
+    def pokemons(search: nil, pokemon_type: nil)
+      PokemonBase.search_by_name(search).filter_by_type(pokemon_type).order(:poke_id)
     end
   end
 end

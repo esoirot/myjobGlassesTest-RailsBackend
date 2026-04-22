@@ -73,19 +73,45 @@ http://localhost:3000
 
 ## API Overview
 ### GraphQL Endpoint
-POST /graphql
+`POST /graphql`
 
-Example query:
-query {
-  pokemons {
-    name
-    poke_id
-    weight
-    image_url
+#### Fetch a single Pokémon by slug (permalink)
+```graphql
+{
+  pokemon(slug: "bulbasaur") {
+    pokeId name slug weight imageUrl permalink
+    typeNames
+    stats { name baseStat }
   }
 }
+```
 
-You can also use GraphiQL in development.
+#### Paginated list
+```graphql
+{
+  pokemons(first: 10) {
+    nodes { name slug typeNames permalink }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+```
+
+#### Search by name
+```graphql
+{ pokemons(search: "char") { nodes { name } } }
+```
+
+#### Filter by type
+```graphql
+{ pokemons(pokemonType: "fire", first: 5) { nodes { name typeNames } } }
+```
+
+#### Cursor-based next page
+```graphql
+{ pokemons(first: 10, after: "<endCursor>") { nodes { name } pageInfo { hasNextPage endCursor } } }
+```
+
+Each Pokémon exposes a `slug` (e.g. `"bulbasaur"`) and a virtual `permalink` field (e.g. `"/pokemon/bulbasaur"`) for stable URL addressing. Pagination uses Relay-style cursors via the `first`/`after`/`last`/`before` arguments.
 
 ### Architecture
 Data flow:
@@ -135,8 +161,9 @@ It documents available API endpoints.
 ## Key Features
 Import Pokémon from external GraphQL API with concurrent batching
 Automatic retry with exponential backoff on transient API failures
-Store structured Pokémon data in SQLite
-GraphQL API for querying data
+Store structured Pokémon data in SQLite with slug and type_names columns
+GraphQL API with Relay cursor pagination, name search, and type filtering
+Slug-based permalink addressing (`pokemon(slug:)` query + virtual `permalink` field)
 Swagger documentation for endpoints
 Test coverage with RSpec
 

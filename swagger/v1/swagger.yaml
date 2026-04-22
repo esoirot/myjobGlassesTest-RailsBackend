@@ -1,28 +1,85 @@
 ---
 openapi: 3.0.1
 info:
-  title: API V1
+  title: MyJobGlasses Pokémon API
   version: v1
+  description: 'GraphQL-only Rails API. Single endpoint: POST /graphql. All operations
+    use the same HTTP request — select an example from the dropdown to see different
+    query shapes.'
 paths:
   "/graphql":
     post:
-      summary: Query Pokémon list
+      summary: Execute a GraphQL query
       tags:
       - GraphQL
+      description: Single endpoint for all Pokémon queries. Select an example from
+        the dropdown to see each operation.
       parameters: []
       responses:
         '200':
-          description: success
+          description: GraphQL response — data or errors envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    nullable: true
+                    description: Query result — shape varies per query (see request
+                      examples)
+                  errors:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      properties:
+                        message:
+                          type: string
+                        locations:
+                          type: array
+                          items:
+                            type: object
+                        path:
+                          type: array
+                          items:
+                            type: string
       requestBody:
         content:
           application/json:
             schema:
               type: object
+              required:
+              - query
               properties:
                 query:
                   type: string
+                  description: GraphQL query string
+            examples:
+              pokemon_by_slug:
+                summary: Fetch a single Pokémon by slug
+                value:
+                  query: "{ pokemon(slug: \"bulbasaur\") { pokeId name slug weight imageUrl
+                    typeNames permalink stats { name baseStat } } }"
+              pokemons_list:
+                summary: Paginated list (first 10)
+                value:
+                  query: "{ pokemons(first: 10) { nodes { name slug typeNames permalink
+                    } pageInfo { hasNextPage endCursor } } }"
+              pokemons_search:
+                summary: Search by name
+                value:
+                  query: "{ pokemons(search: \"char\") { nodes { name slug typeNames
+                    } } }"
+              pokemons_type_filter:
+                summary: Filter by type
+                value:
+                  query: "{ pokemons(pokemonType: \"fire\", first: 5) { nodes { name
+                    typeNames } } }"
+              pokemons_cursor_pagination:
+                summary: Cursor-based next page
+                value:
+                  query: "{ pokemons(first: 10, after: \"<endCursor>\") { nodes { name
+                    } pageInfo { hasNextPage endCursor } } }"
 servers:
-- url: https://{defaultHost}
-  variables:
-    defaultHost:
-      default: www.example.com
+- url: http://localhost:3000

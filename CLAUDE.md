@@ -42,7 +42,15 @@ Pipeline classes and their responsibilities:
 - `RunLog` — value object that holds totals and prints the summary.
 - `SeedGenerator` — orchestrator. Entry point: `GraphqlPokeApi::SeedGenerator.generate!`.
 
-**2. GraphQL API** (`app/graphql/`) — graphql-ruby with Relay-style node identification and `GraphQL::Dataloader` enabled. Schema is `MyJobGlassesTestRailsBackendSchema`. `QueryType` and `MutationType` currently have only placeholder fields — the real Pokémon query/mutation types are not yet implemented.
+**2. GraphQL API** (`app/graphql/`) — graphql-ruby with Relay-style node identification and `GraphQL::Dataloader` enabled. Schema is `MyJobGlassesTestRailsBackendSchema`.
+
+Query entry points on `QueryType`:
+- `pokemon(slug: String!)` — fetch a single Pokémon by slug; returns null if not found
+- `pokemons(first:, after:, last:, before:, search:, pokemonType:)` — Relay cursor-paginated list with optional name search (`LIKE`) and type filter
+
+Types:
+- `PokemonBaseType` — implements `NodeType`; fields: `pokeId`, `name`, `slug`, `weight`, `imageUrl`, `stats`, `typeNames`, `permalink` (virtual: `"/pokemon/#{slug}"`)
+- `PokemonStatType` — `name` (from `stat.name` nested key), `baseStat`
 
 ### lib autoloading
 
@@ -54,4 +62,6 @@ Pipeline classes and their responsibilities:
 
 ### Database
 
-SQLite3. No traditional migrations — the three schema files (`db/queue_schema.rb`, `db/cache_schema.rb`, `db/cable_schema.rb`) define solid_queue, solid_cache, and solid_cable tables respectively. App models are not yet defined; `db/seeds.rb` references `PokemonBase` which will need a migration and model before `rails db:seed` works.
+SQLite3. The three schema files (`db/queue_schema.rb`, `db/cache_schema.rb`, `db/cable_schema.rb`) define solid_queue, solid_cache, and solid_cable tables respectively.
+
+App table: `pokemon_bases` (migration `20260422185428`). Model: `PokemonBase`. Uses `serialize :stats, coder: JSON` and `serialize :types, coder: JSON` — note that `attribute :stats, :json` does **not** auto-parse SQLite text columns in this environment; `serialize` is required. The `type_names` column (comma-separated, e.g. `"grass,poison"`) is denormalized from `types` at seed time for simple LIKE-based type filtering.

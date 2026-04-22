@@ -21,10 +21,12 @@ records = pokemons.map do |p|
   {
     poke_id:    p["poke_id"],
     name:       p["name"],
+    slug:       p["name"].parameterize,
     weight:     p["weight"],
     image_url:  p["image_url"],
     stats:      p["stats"].to_json,
     types:      p["types"].to_json,
+    type_names: p["types"].map { |t| t.dig("type", "name") }.compact.join(","),
     created_at: time,
     updated_at: time
   }

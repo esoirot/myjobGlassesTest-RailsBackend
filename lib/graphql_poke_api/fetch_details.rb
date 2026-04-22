@@ -6,7 +6,10 @@ module GraphqlPokeApi
       query($name: String!) {
         pokemon(name: $name) {
           id name weight
-          stats { base_stat }
+          stats {
+            stat { name }
+            base_stat
+          }
           types { type { name } }
         }
       }

@@ -18,19 +18,15 @@ RSpec.configure do |config|
     'v1/swagger.yaml' => {
       openapi: '3.0.1',
       info: {
-        title: 'API V1',
-        version: 'v1'
+        title: 'MyJobGlasses Pokémon API',
+        version: 'v1',
+        description: 'GraphQL-only Rails API. Single endpoint: POST /graphql. ' \
+                     'All operations use the same HTTP request — select an example ' \
+                     'from the dropdown to see different query shapes.'
       },
       paths: {},
       servers: [
-        {
-          url: 'https://{defaultHost}',
-          variables: {
-            defaultHost: {
-              default: 'www.example.com'
-            }
-          }
-        }
+        { url: 'http://localhost:3000' }
       ]
     }
   }
