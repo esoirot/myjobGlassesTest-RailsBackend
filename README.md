@@ -5,8 +5,8 @@ This project is a Rails API-only application that imports Pokémon data from a p
 
 It includes:
 
-External GraphQL data ingestion (PokeAPI)
-Background job processing (Rails ActiveJob)
+External GraphQL data ingestion (PokeAPI) with retry/backoff
+Concurrent seed pipeline (parallel HTTP fetching)
 GraphQL API (graphql-ruby)
 SQLite database
 Test suite (RSpec)
@@ -33,8 +33,35 @@ bundle install
 rails db:create
 rails db:migrate
 
-4. Seed / Import Pokémon data
-This will fetch Pokémon from the external GraphQL API and enqueue background jobs to store them.
+4. Generate Pokémon seed data (fetch from external API)
+This fetches all Pokémon from the public GraphQL PokeAPI and writes them to `db/seeds/pokemons.json`.
+
+```bash
+# Default: 100 per list page, 50 concurrent detail requests
+rails runner 'GraphqlPokeApi::SeedGenerator.generate!'
+
+# Custom batch sizes
+rails runner 'GraphqlPokeApi::SeedGenerator.generate!(list_limit: 50, detail_batch_size: 25)'
+```
+
+The runner logs progress and prints a summary:
+```
+[FetchList] Page 1 | offset=0 limit=100 | fetched=100/1302
+...
+[FetchDetails] Batch 1/27 | 50 concurrent requests...
+[FetchDetails] Batch 1/27 done | ok=50 failed=0
+[FetchDetails] retrying "torterra" (attempt 1/3, wait 2s) — Non-JSON response (HTTP 504): An error occurred...
+[FetchDetails] Batch 2/27 done | ok=49 failed=0
+...
+[PokeAPI] === Seed Summary ===
+[PokeAPI]   Total declared by API : 1302
+[PokeAPI]   Successfully fetched  : 1298
+[PokeAPI]   Failed                : 4
+[PokeAPI]   Failed names          : ["missingno", ...]
+```
+
+5. Load seed data into the database
+Once `db/seeds/pokemons.json` is generated, load it:
 
 rails db:seed
 
@@ -64,23 +91,33 @@ You can also use GraphiQL in development.
 Data flow:
 PokeAPI GraphQL
         ↓
-Rails Importer (Faraday)
+GraphqlPokeApi::SeedGenerator
+        ↓  ↓
+FetchList  FetchDetails (concurrent threads, 50 at a time)
         ↓
-ActiveJob (async worker)
+db/seeds/pokemons.json
         ↓
-SQLite Database
+rails db:seed → SQLite Database
         ↓
 GraphQL API (graphql-ruby)
         ↓
 Client consumption
 
-### Background Jobs
-This project uses Rails built-in ActiveJob with async adapter.
+### Seed pipeline (`lib/graphql_poke_api/`)
+| Class | Role |
+|---|---|
+| `Client` | Net::HTTP wrapper for the external GraphQL API. Raises `RetriableError` on HTTP 429/5xx non-JSON responses so callers can distinguish transient failures from permanent ones. |
+| `FetchList` | Paginates the full Pokémon list (100/page default). Skips entries with a nil name and logs a warning. |
+| `FetchDetails` | Fetches details in parallel batches (50 concurrent by default). Retries up to 3 times with exponential backoff (2s → 4s → 8s) on transient API failures. Permanently failed Pokémon are collected and reported. |
+| `RunLog` | Tracks and prints total declared / succeeded / failed summary. |
+| `SeedGenerator` | Orchestrates the full pipeline. |
 
-No external job server is required.
+### Error handling & retries
+The external PokeAPI occasionally returns non-JSON responses (e.g. Vercel `FUNCTION_INVOCATION_TIMEOUT` on HTTP 504) under load. The pipeline handles this automatically:
 
-Jobs:
-PokemonDetailJob → fetches full Pokémon details and stores them in DB
+- **Retriable errors** (HTTP 429, 500, 502, 503, 504): retried up to 3 times per Pokémon with exponential backoff — 2s, 4s, 8s between attempts.
+- **Permanent errors** (any other failure): logged immediately with the full raw response body and marked as failed.
+- **Final failures**: collected and printed in the seed summary so you know exactly which Pokémon to investigate.
 
 ### Testing
 RSpec is used for testing.
@@ -96,9 +133,9 @@ http://localhost:3000/api-docs
 It documents available API endpoints.
 
 ## Key Features
-Import Pokémon from external GraphQL API
+Import Pokémon from external GraphQL API with concurrent batching
+Automatic retry with exponential backoff on transient API failures
 Store structured Pokémon data in SQLite
-Async processing with Rails jobs
 GraphQL API for querying data
 Swagger documentation for endpoints
 Test coverage with RSpec
@@ -112,5 +149,5 @@ SQLite3
 ## Notes
 This project uses API-only Rails mode
 No frontend is included
-Background jobs use async adapter (no Sidekiq required)
+No background job queue required — seed pipeline runs synchronously via `rails runner`
 Designed for simplicity and demonstration purposes

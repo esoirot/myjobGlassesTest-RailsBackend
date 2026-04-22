@@ -7,3 +7,29 @@
 #   ["Action", "Comedy", "Drama", "Horror"].each do |genre_name|
 #     MovieGenre.find_or_create_by!(name: genre_name)
 #   end
+
+require 'json'
+
+file_path = Rails.root.join("db", "seeds", "pokemons.json")
+pokemons = JSON.parse(File.read(file_path))
+
+PokemonBase.delete_all
+
+time = Time.current
+
+records = pokemons.map do |p|
+  {
+    poke_id:    p["poke_id"],
+    name:       p["name"],
+    weight:     p["weight"],
+    image_url:  p["image_url"],
+    stats:      p["stats"].to_json,
+    types:      p["types"].to_json,
+    created_at: time,
+    updated_at: time
+  }
+end
+
+PokemonBase.insert_all(records)
+
+puts "Seeded #{records.size} pokémons"
