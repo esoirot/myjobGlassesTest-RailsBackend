@@ -5,7 +5,7 @@ module GraphqlPokeApi
     QUERY = <<~GRAPHQL
       query($name: String!) {
         pokemon(name: $name) {
-          id name weight
+          id name weight height
           stats {
             stat { name }
             base_stat
@@ -61,6 +61,7 @@ module GraphqlPokeApi
         poke_id:   pkm["id"].to_i,
         name:      pkm["name"],
         weight:    pkm["weight"],
+        height:    pkm["height"],
         image_url: pokemon["artwork"],
         stats:     pkm["stats"],
         types:     pkm["types"]

@@ -15,23 +15,20 @@ pokemons = JSON.parse(File.read(file_path))
 
 PokemonBase.delete_all
 
-time = Time.current
-
 records = pokemons.map do |p|
   {
     poke_id:    p["poke_id"],
     name:       p["name"],
     slug:       p["name"].parameterize,
     weight:     p["weight"],
+    height:     p["height"],
     image_url:  p["image_url"],
-    stats:      p["stats"].to_json,
-    types:      p["types"].to_json,
-    type_names: p["types"].map { |t| t.dig("type", "name") }.compact.join(","),
-    created_at: time,
-    updated_at: time
+    stats:      p["stats"],
+    types:      p["types"],
+    type_names: p["types"].map { |t| t.dig("type", "name") }.compact.join(",")
   }
 end
 
-PokemonBase.insert_all(records)
+PokemonBase.transaction { records.each { |attrs| PokemonBase.create!(attrs) } }
 
 puts "Seeded #{records.size} pokémons"

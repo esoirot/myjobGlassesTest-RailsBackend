@@ -33,7 +33,7 @@ Rails 8.1 API-only app. Single GraphQL endpoint at `POST /graphql`. No REST rout
 
 ### Two separate concerns
 
-**1. Seed pipeline** (`lib/graphql_poke_api/`) — fetches Pokémon from the external [GraphQL PokeAPI](https://graphql-pokeapi.graphcdn.app/) and writes `db/seeds/pokemons.json`. Then `rails db:seed` reads that file and bulk-inserts into the DB. These are two distinct steps.
+**1. Seed pipeline** (`lib/graphql_poke_api/`) — fetches Pokémon from the external [GraphQL PokeAPI](https://graphql-pokeapi.graphcdn.app/) and writes `db/seeds/pokemons.json`. Then `rails db:seed` reads that file and inserts records into the DB via individual `PokemonBase.create!` calls in a transaction. These are two distinct steps.
 
 Pipeline classes and their responsibilities:
 - `Client` — Net::HTTP wrapper. Raises `GraphqlPokeApi::RetriableError` (a custom `StandardError` subclass) for HTTP 429/5xx non-JSON responses so callers can distinguish transient failures from permanent ones.
@@ -46,11 +46,13 @@ Pipeline classes and their responsibilities:
 
 Query entry points on `QueryType`:
 - `pokemon(slug: String!)` — fetch a single Pokémon by slug; returns null if not found
-- `pokemons(first:, after:, last:, before:, search:, pokemonType:)` — Relay cursor-paginated list with optional name search (`LIKE`) and type filter
+- `pokemons(first:, after:, last:, before:, search:, pokemonType:, pokeIdGt:, pokeIdLt:, pokeIdEq:, sortBy:, sortDirection:)` — Relay cursor-paginated list with optional name search, type filter, poke_id range filters, and sorting
 
 Types:
-- `PokemonBaseType` — implements `NodeType`; fields: `pokeId`, `name`, `slug`, `weight`, `imageUrl`, `stats`, `typeNames`, `permalink` (virtual: `"/pokemon/#{slug}"`)
+- `PokemonBaseType` — implements `NodeType`; fields: `pokeId`, `name`, `slug`, `weight`, `height`, `imageUrl`, `stats`, `typeNames`, `permalink` (virtual: `"/pokemon/#{slug}"`)
 - `PokemonStatType` — `name` (from `stat.name` nested key), `baseStat`
+- `PokemonSortFieldType` (enum) — `POKE_ID`, `NAME`, `WEIGHT`, `HEIGHT`, `STAT_HP`, `STAT_ATTACK`, `STAT_DEFENSE`, `STAT_SPECIAL_ATTACK`, `STAT_SPECIAL_DEFENSE`, `STAT_SPEED`
+- `SortDirectionType` (enum) — `ASC`, `DESC`
 
 ### lib autoloading
 
@@ -64,4 +66,8 @@ Types:
 
 SQLite3. The three schema files (`db/queue_schema.rb`, `db/cache_schema.rb`, `db/cable_schema.rb`) define solid_queue, solid_cache, and solid_cable tables respectively.
 
-App table: `pokemon_bases` (migration `20260422185428`). Model: `PokemonBase`. Uses `serialize :stats, coder: JSON` and `serialize :types, coder: JSON` — note that `attribute :stats, :json` does **not** auto-parse SQLite text columns in this environment; `serialize` is required. The `type_names` column (comma-separated, e.g. `"grass,poison"`) is denormalized from `types` at seed time for simple LIKE-based type filtering.
+App table: `pokemon_bases` (migrations `20260422185428`, `20260423130653`). Model: `PokemonBase`. Uses `serialize :stats, coder: JSON` and `serialize :types, coder: JSON` — note that `attribute :stats, :json` does **not** auto-parse SQLite text columns in this environment; `serialize` is required. The `type_names` column (comma-separated, e.g. `"grass,poison"`) is denormalized from `types` at seed time for simple LIKE-based type filtering.
+
+Model scopes: `search_by_name`, `filter_by_type`, `filter_poke_id_gt`, `filter_poke_id_lt`, `filter_poke_id_eq`. Class method `apply_sort(field, direction)` — column sorts use `quote_column_name`; stat sorts use a SQLite `json_each()` correlated subquery against the `stats` JSON array. Both the stat name and direction are whitelisted via `SORTABLE_COLUMNS` and `SORTABLE_STATS` constants before reaching SQL.
+
+**Seeding caveat**: Rails 8.1's `insert_all` applies `type.serialize(type.cast(value))` to every attribute, which double-encodes a pre-serialized JSON string through the `serialize` coder (stores a JSON string of a JSON string). Reading it back yields a String instead of an Array. `db/seeds.rb` avoids this by passing raw Ruby Arrays to `PokemonBase.create!`, which calls `type.serialize(Array)` → `JSON.dump(Array)` correctly.

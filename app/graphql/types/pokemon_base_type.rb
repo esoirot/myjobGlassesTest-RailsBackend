@@ -9,6 +9,7 @@ module Types
     field :name,       String,                    null: false
     field :slug,       String,                    null: false
     field :weight,     Integer,                   null: false
+    field :height,     Integer,                   null: false
     field :image_url,  String,                    null: false
     field :stats,      [ Types::PokemonStatType ], null: false
     field :type_names, [ String ],                null: false
