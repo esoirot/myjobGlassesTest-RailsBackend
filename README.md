@@ -11,6 +11,7 @@ GraphQL API (graphql-ruby)
 SQLite database
 Test suite (RSpec)
 API documentation (Swagger / rswag)
+PokemonInstance CRUD with level-based stat growth and custom image uploads (Active Storage + Apollo Upload)
 
 ## Tech Stack
 Ruby: 4.0.2
@@ -158,12 +159,112 @@ http://localhost:3000/api-docs
 
 It documents available API endpoints.
 
+## PokémonInstance API
+
+`PokemonInstance` represents a user-owned Pokémon. It can be linked to a `PokemonBase` (omit `pokemonBaseId` for a fully custom instance). Every field can also be set directly on the instance — own values always take priority over the linked PokemonBase.
+
+### Fields
+| Field | Type | Notes |
+|---|---|---|
+| `id` | ID | Relay global ID |
+| `isCustom` | Boolean | `true` when no PokemonBase is linked (`pokemon_base_id` is nil) |
+| `level` | Int | Default 1 |
+| `exp` | Int | Default 0 |
+| `nickname` | String | Display: stored value → "custom pokémon" (if artwork) → base/own name |
+| `stats` | [PokemonStat] | Computed at current level using own stats if set, else base stats; `[]` when neither is available |
+| `artworkUrl` | String | Custom upload → own `imageUrl` → base `imageUrl` → `/images/default.jpg` |
+| `name` | String | Own value if set, else from PokemonBase; `null` when neither |
+| `slug` | String | Own value if set, else from PokemonBase; `null` when neither |
+| `pokeId` | Int | **Custom instances**: auto-assigned as `max(custom poke_ids) + 1` (starts at 1); any client-provided value is ignored. **Base-linked instances**: own value if set, else from PokemonBase |
+| `height` | Int | Own value if set, else from PokemonBase; `null` when neither |
+| `weight` | Int | Own value if set, else from PokemonBase; `null` when neither |
+| `typeNames` | [String] | Own `typeNames` column (comma-separated) if non-empty, else from PokemonBase; `[]` when neither |
+| `permalink` | String | `/pokemon/<slug>` using own slug first; `null` when no slug |
+
+### Stat Growth Formula
+```
+stat = base_stat + floor((level-1) × (base_stat/50 + total_base_stats/100))
+```
+Applies to all instances that have stats (via own `stats` field or linked PokemonBase). At level 1, computed equals raw stats exactly. Individual Values (IVs) and Effort Values (EVs) are not implemented; they are documented as future extension points.
+
+### Example queries
+
+```graphql
+# Create a real instance linked to a PokemonBase
+mutation {
+  createPokemonInstance(input: { pokemonBaseId: "<gid>", nickname: "Sparky", level: 5 }) {
+    pokemonInstance { id isCustom nickname level stats { name baseStat } artworkUrl }
+  }
+}
+
+# Create a fully custom instance with own fields (no base)
+mutation {
+  createPokemonInstance(input: {
+    nickname: "Dragonite Jr"
+    name: "Dragonite Jr"
+    pokeId: 999
+    height: 21
+    weight: 2100
+    imageUrl: "https://example.com/custom.png"
+    typeNames: "dragon,flying"
+    stats: [{ statName: "hp", baseStat: 91 }, { statName: "attack", baseStat: 134 }]
+    types: [{ typeName: "dragon" }, { typeName: "flying" }]
+  }) {
+    pokemonInstance { id isCustom nickname name typeNames artworkUrl stats { name baseStat } }
+  }
+}
+
+# Update own fields (overrides base values)
+mutation {
+  updatePokemonInstance(input: {
+    id: "<gid>"
+    name: "Renamed"
+    imageUrl: "https://example.com/new.png"
+    typeNames: "fire"
+    stats: [{ statName: "hp", baseStat: 80 }]
+  }) {
+    pokemonInstance { name artworkUrl typeNames stats { name baseStat } }
+  }
+}
+
+# Clear custom artwork and own imageUrl (artworkUrl falls back to base or default.jpg)
+mutation {
+  updatePokemonInstance(input: { id: "<gid>", clearCustomArtwork: true }) {
+    pokemonInstance { artworkUrl }
+  }
+}
+
+# List with filters and sorting (searches own name OR base name)
+{
+  pokemonInstances(search: "char", levelGt: 5, pokemonType: "fire", sortBy: LEVEL, sortDirection: DESC, first: 10) {
+    nodes { id nickname level exp name typeNames stats { name baseStat } artworkUrl }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# Delete
+mutation { deletePokemonInstance(input: { id: "<gid>" }) { success } }
+```
+
+### Custom artwork upload (Apollo Upload multipart)
+```bash
+curl http://localhost:3000/graphql \
+  -F operations='{"query":"mutation($id:ID!,$image:Upload!){uploadPokemonInstanceArtwork(input:{id:$id,image:$image}){pokemonInstance{artworkUrl}}}","variables":{"id":"<gid>","image":null}}' \
+  -F map='{"0":["variables.image"]}' \
+  -F 0=@/path/to/image.png
+```
+
+> **Note on file validation**: `apollo_upload_server` (v2.1.8) wraps uploaded files in `Wrappers::UploadedFile`, a `DelegateClass` of `ActionDispatch::Http::UploadedFile` — not a subclass — so `is_a?(ActionDispatch::Http::UploadedFile)` returns `false` for it. The mutation validates with `respond_to?(:tempfile)` (duck typing) to accept both the real class and the gem wrapper.
+
+Replace `public/images/default.jpg` with the actual fallback image before deploying.
+
 ## Key Features
 Import Pokémon from external GraphQL API with concurrent batching
 Automatic retry with exponential backoff on transient API failures
 Store structured Pokémon data in SQLite with slug and type_names columns
 GraphQL API with Relay cursor pagination, name search, and type filtering
 Slug-based permalink addressing (`pokemon(slug:)` query + virtual `permalink` field)
+PokémonInstance CRUD with level-based stat growth, nickname logic, and custom artwork upload
 Swagger documentation for endpoints
 Test coverage with RSpec
 

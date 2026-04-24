@@ -2,11 +2,9 @@
 
 module Types
   class MutationType < Types::BaseObject
-    # TODO: remove me
-    field :test_field, String, null: false,
-      description: "An example field added by the generator"
-    def test_field
-      "Hello World"
-    end
+    field :create_pokemon_instance,         mutation: Mutations::CreatePokemonInstance
+    field :update_pokemon_instance,         mutation: Mutations::UpdatePokemonInstance
+    field :delete_pokemon_instance,         mutation: Mutations::DeletePokemonInstance
+    field :upload_pokemon_instance_artwork, mutation: Mutations::UploadPokemonInstanceArtwork
   end
 end

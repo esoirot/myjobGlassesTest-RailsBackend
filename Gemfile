@@ -54,3 +54,4 @@ group :development, :test do
 end
 
 gem "graphql"
+gem "apollo_upload_server", "~> 2.1"

@@ -47,12 +47,50 @@ Pipeline classes and their responsibilities:
 Query entry points on `QueryType`:
 - `pokemon(slug: String!)` — fetch a single Pokémon by slug; returns null if not found
 - `pokemons(first:, after:, last:, before:, search:, pokemonType:, pokeIdGt:, pokeIdLt:, pokeIdEq:, sortBy:, sortDirection:)` — Relay cursor-paginated list with optional name search, type filter, poke_id range filters, and sorting
+- `pokemonInstance(id: ID!)` — fetch a single PokemonInstance by Relay global ID; returns null if not found
+- `pokemonInstances(first:, after:, last:, before:, search:, nickname:, pokemonType:, pokeIdGt:, pokeIdLt:, pokeIdEq:, levelGt:, levelLt:, levelEq:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` filters by base Pokémon name, `nickname` by instance nickname (partial match)
+
+Mutations on `MutationType`:
+- `createPokemonInstance(pokemonBaseId:, nickname:, level:, exp:, name:, slug:, pokeId:, height:, weight:, imageUrl:, stats:, types:, typeNames:)` — creates a new instance; `pokemonBaseId` is optional — omit to create a custom instance (no PokemonBase link); all own-field arguments are optional and store values directly on the instance row. **`pokeId` auto-assignment for custom instances**: any client-provided `pokeId` is overwritten with `PokemonInstance.where(pokemon_base_id: nil).maximum(:poke_id).to_i + 1` (first custom instance gets 1; sequence is isolated from base-linked instance poke_ids). Base-linked instances store the client-provided value unchanged.
+- `updatePokemonInstance(id:, nickname:, level:, exp:, name:, slug:, pokeId:, height:, weight:, imageUrl:, stats:, types:, typeNames:, clearCustomArtwork:)` — partial update; only provided fields change; own fields take priority over PokemonBase values in resolvers. `clearCustomArtwork: true` runs a two-step clear: `purge_later` on the Active Storage attachment (if any) then `update!(image_url: nil)` — this bypasses `.compact` so `image_url` is explicitly set to nil, causing `artworkUrl` to fall back to the base or `default.jpg`. The `id` is resolved via `GlobalID.parse(id)&.model_id` + `PokemonInstance.find` (raises `GraphQL::ExecutionError` for nil or not-found IDs).
+- `deletePokemonInstance(id:)` — returns `{ success: Boolean }`
+- `uploadPokemonInstanceArtwork(id:, image: Upload)` — attaches a custom image via Apollo Upload multipart spec
+
+Input types for mutations:
+- `StatInputType` — `statName: String!`, `baseStat: Int!`; mapped to `{ "stat" => { "name" => statName }, "base_stat" => baseStat }` before storage
+- `TypeInputType` — `typeName: String!`; mapped to `{ "type" => { "name" => typeName } }` before storage
 
 Types:
 - `PokemonBaseType` — implements `NodeType`; fields: `pokeId`, `name`, `slug`, `weight`, `height`, `imageUrl`, `stats`, `typeNames`, `permalink` (virtual: `"/pokemon/#{slug}"`)
+- `PokemonInstanceType` — implements `NodeType`; each base-derived field (`pokeId`, `name`, `slug`, `weight`, `height`, `permalink`, `typeNames`) resolves from the instance's own column first, then falls back to the linked PokemonBase; `typeNames` returns `[]` when neither own nor base data is available; `stats` returns computed level-scaled values using `effective_stats` (own stats > base stats > `[]`); own fields: `isCustom` (Boolean), `nickname` (computed — see below), `level`, `exp`, `artworkUrl`
 - `PokemonStatType` — `name` (from `stat.name` nested key), `baseStat`
 - `PokemonSortFieldType` (enum) — `POKE_ID`, `NAME`, `WEIGHT`, `HEIGHT`, `STAT_HP`, `STAT_ATTACK`, `STAT_DEFENSE`, `STAT_SPECIAL_ATTACK`, `STAT_SPECIAL_DEFENSE`, `STAT_SPEED`
+- `PokemonInstanceSortFieldType` (enum) — all of the above plus `LEVEL`, `NICKNAME`, `EXP`
 - `SortDirectionType` (enum) — `ASC`, `DESC`
+- `UploadType` (scalar) — Apollo Upload passthrough; `coerce_input` returns value unchanged; cannot be returned
+
+**Nickname display logic** (computed in `PokemonInstanceType#nickname`, never stored):
+
+| Stored `nickname` | Custom artwork? | Has PokemonBase? | Displayed as |
+|---|---|---|---|
+| present | any | any | stored nickname |
+| nil/blank | attached | any | `"custom pokémon"` |
+| nil/blank | not attached | yes | `PokemonBase.name` |
+| nil/blank | not attached | no (custom) | `"custom pokémon"` |
+
+**`artworkUrl` fallback chain** (in `PokemonInstanceType#artwork_url`):
+1. Custom artwork attached → Active Storage blob URL (`rails_blob_url`)
+2. Instance's own `image_url` column is present → use it directly
+3. Has PokemonBase → `pokemon_base.image_url`
+4. No base, no artwork, no own image_url → `http://host[:port]/images/default.jpg` (built from `Rails.application.routes.default_url_options`; served as a static Rails file from `public/images/`)
+
+**Stat growth formula** (applied in `PokemonInstance#computed_stats` via `effective_stats`; runs for any instance with stats — custom or not):
+```
+stat = base_stat + floor( (level - 1) × (base_stat / 50.0 + total_base_stats / 100.0) )
+```
+Where `total_base_stats` = sum of all `base_stat` values on the linked PokemonBase ("combined individual value"). At level 1, growth = 0 so `computed_stats` equals the raw base stats exactly. Stats never drop below PokemonBase values.
+
+This formula intentionally omits **Individual Values (IVs)** (per-stat hidden values 0–31) and **Effort Values (EVs)** (training boosts) from the real Pokémon stat formula. Both are documented as future extension points in `documentation/planified_things/pokemon_instance_stats.md`.
 
 ### lib autoloading
 
@@ -66,8 +104,17 @@ Types:
 
 SQLite3. The three schema files (`db/queue_schema.rb`, `db/cache_schema.rb`, `db/cable_schema.rb`) define solid_queue, solid_cache, and solid_cable tables respectively.
 
-App table: `pokemon_bases` (migrations `20260422185428`, `20260423130653`). Model: `PokemonBase`. Uses `serialize :stats, coder: JSON` and `serialize :types, coder: JSON` — note that `attribute :stats, :json` does **not** auto-parse SQLite text columns in this environment; `serialize` is required. The `type_names` column (comma-separated, e.g. `"grass,poison"`) is denormalized from `types` at seed time for simple LIKE-based type filtering.
+App tables:
+- `pokemon_bases` (migrations `20260422185428`, `20260423130653`). Model: `PokemonBase`. Uses `serialize :stats, coder: JSON` and `serialize :types, coder: JSON` — note that `attribute :stats, :json` does **not** auto-parse SQLite text columns in this environment; `serialize` is required. The `type_names` column (comma-separated, e.g. `"grass,poison"`) is denormalized from `types` at seed time for simple LIKE-based type filtering.
+- `pokemon_instances` (migrations `20260423164327`, `20260424100000`, `20260424120000`). Model: `PokemonInstance`. `belongs_to :pokemon_base, optional: true` (nullable — `nil` means custom instance), `has_one_attached :custom_artwork`. Uses `serialize :stats, coder: JSON` and `serialize :types, coder: JSON`. Columns: `pokemon_base_id` (integer, nullable FK), `nickname` (string, nullable), `level` (integer, default 1), `exp` (integer, default 0), `poke_id` (integer, nullable), `name` (string, nullable), `slug` (string, nullable), `height` (integer, nullable), `weight` (integer, nullable), `image_url` (string, nullable), `stats` (text/JSON, nullable), `types` (text/JSON, nullable), `type_names` (string, default `""`).
+- Active Storage tables (`active_storage_blobs`, `active_storage_attachments`, `active_storage_variant_records`) — migration `20260423164326`.
 
-Model scopes: `search_by_name`, `filter_by_type`, `filter_poke_id_gt`, `filter_poke_id_lt`, `filter_poke_id_eq`. Class method `apply_sort(field, direction)` — column sorts use `quote_column_name`; stat sorts use a SQLite `json_each()` correlated subquery against the `stats` JSON array. Both the stat name and direction are whitelisted via `SORTABLE_COLUMNS` and `SORTABLE_STATS` constants before reaching SQL.
+`PokemonBase` model scopes: `search_by_name`, `filter_by_type`, `filter_poke_id_gt`, `filter_poke_id_lt`, `filter_poke_id_eq`. Class method `apply_sort(field, direction)` — column sorts use `quote_column_name`; stat sorts use a SQLite `json_each()` correlated subquery against the `stats` JSON array. Both the stat name and direction are whitelisted via `SORTABLE_COLUMNS` and `SORTABLE_STATS` constants before reaching SQL.
+
+`PokemonInstance` model scopes: `search_by_nickname`, `filter_level_gt`, `filter_level_lt`, `filter_level_eq` (own-field only). Instance-aware scopes that check the instance's own column first then fall back to `pokemon_bases` via `COALESCE` + `LEFT JOIN`: `search_by_base_name`, `filter_by_type`, `filter_poke_id_gt`, `filter_poke_id_lt`, `filter_poke_id_eq`. Class method `apply_sort(field, direction)` — own columns (`level`, `nickname`, `exp`) sort on `pokemon_instances.*`; base columns (`poke_id`, `name`, `weight`, `height`) and stats use `LEFT JOIN` + `COALESCE(pokemon_instances.col, pokemon_bases.col)` so own values take priority when set. `QueryType#pokemon_instances` no longer adds an explicit join — each scope and `apply_sort` add `LEFT JOIN` as needed. Instance methods: `custom?` (returns `true` when `pokemon_base_id.nil?`); `effective_stats` (returns own `stats` if set, else `pokemon_base.stats`, else `[]`); `computed_stats` (applies the stat growth formula to `effective_stats`; returns `[]` only when `effective_stats` is blank).
+
+**Image upload**: Uses `apollo_upload_server` gem (Rack middleware). Middleware parses multipart requests (Apollo Upload spec) before GraphQL execution and replaces `null` variable placeholders with an upload object. Files stored with Active Storage on local disk (`:local` service in dev, `:test` service in test). `artworkUrl` is resolved via `rails_blob_url` from `Rails.application.routes.url_helpers` included in `PokemonInstanceType`. Host is set globally by `config/initializers/routes_url_options.rb` which copies `config.action_controller.default_url_options` into `Rails.application.routes.default_url_options`.
+
+**Upload file type validation**: `apollo_upload_server` v2.1.8 wraps uploaded files in `Wrappers::UploadedFile`, which is a `DelegateClass` of `ActionDispatch::Http::UploadedFile` — not a subclass. `is_a?(ActionDispatch::Http::UploadedFile)` returns `false` for this wrapper, causing a false rejection. `UploadPokemonInstanceArtwork#resolve` uses `respond_to?(:tempfile)` (duck typing) instead, which returns `true` for both `ActionDispatch::Http::UploadedFile` and the gem wrapper.
 
 **Seeding caveat**: Rails 8.1's `insert_all` applies `type.serialize(type.cast(value))` to every attribute, which double-encodes a pre-serialized JSON string through the `serialize` coder (stores a JSON string of a JSON string). Reading it back yields a String instead of an Array. `db/seeds.rb` avoids this by passing raw Ruby Arrays to `PokemonBase.create!`, which calls `type.serialize(Array)` → `JSON.dump(Array)` correctly.

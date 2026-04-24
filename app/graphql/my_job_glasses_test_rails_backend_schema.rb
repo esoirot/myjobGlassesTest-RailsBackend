@@ -19,7 +19,8 @@ class MyJobGlassesTestRailsBackendSchema < GraphQL::Schema
   # Union and Interface Resolution
   def self.resolve_type(abstract_type, obj, ctx)
     case obj
-    when PokemonBase then Types::PokemonBaseType
+    when PokemonBase     then Types::PokemonBaseType
+    when PokemonInstance then Types::PokemonInstanceType
     else raise(GraphQL::RequiredImplementationMissingError)
     end
   end

@@ -3,18 +3,118 @@ openapi: 3.0.1
 info:
   title: MyJobGlasses Pokémon API
   version: v1
-  description: 'GraphQL-only Rails API. Single endpoint: POST /graphql. All operations
-    use the same HTTP request — select an example from the dropdown to see different
-    query shapes.'
+  description: >
+    GraphQL-only Rails API. Single endpoint: POST /graphql. All queries and
+    mutations are sent as JSON. Image uploads use multipart/form-data via the
+    Apollo Upload spec. Select an example from the dropdown to see each operation.
 paths:
   "/graphql":
     post:
-      summary: Execute a GraphQL query
+      summary: Execute a GraphQL query or mutation
       tags:
-      - GraphQL
-      description: Single endpoint for all Pokémon queries. Select an example from
-        the dropdown to see each operation.
-      parameters: []
+        - GraphQL
+      description: >
+        Single endpoint for all Pokémon queries and mutations. Send a JSON body
+        with `query` and optional `variables`. For image uploads use the
+        multipart/form-data variant documented separately below.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - query
+              properties:
+                query:
+                  type: string
+                  description: GraphQL query or mutation string
+                variables:
+                  type: object
+                  nullable: true
+                  description: GraphQL variables (optional)
+            examples:
+              list_pokemons:
+                summary: List base Pokémon (paginated)
+                value:
+                  query: "{ pokemons(first: 10) { nodes { name typeNames } pageInfo { hasNextPage endCursor } } }"
+
+              get_pokemon:
+                summary: Get a single Pokémon by slug
+                value:
+                  query: "{ pokemon(slug: \"bulbasaur\") { pokeId name slug weight height imageUrl permalink typeNames stats { name baseStat } } }"
+
+              list_instances:
+                summary: List PokémonInstances with filters
+                value:
+                  query: "{ pokemonInstances(first: 10, levelGt: 5, pokemonType: \"grass\", sortBy: LEVEL, sortDirection: DESC) { nodes { id nickname level exp artworkUrl name typeNames height weight stats { name baseStat } } pageInfo { hasNextPage endCursor } } }"
+
+              get_instance:
+                summary: Fetch a single PokémonInstance by ID
+                value:
+                  query: "{ pokemonInstance(id: \"<relay-gid>\") { id isCustom nickname level exp artworkUrl name slug pokeId height weight typeNames permalink stats { name baseStat } } }"
+
+              create_real_instance:
+                summary: Create a PokémonInstance linked to a PokemonBase
+                value:
+                  query: "mutation CreateInstance($pokemonBaseId: ID, $nickname: String, $level: Int, $exp: Int) { createPokemonInstance(input: { pokemonBaseId: $pokemonBaseId, nickname: $nickname, level: $level, exp: $exp }) { pokemonInstance { id isCustom nickname level exp artworkUrl name typeNames stats { name baseStat } } } }"
+                  variables:
+                    pokemonBaseId: "<relay-gid-of-pokemon-base>"
+                    nickname: "Fluffy"
+                    level: 25
+                    exp: 3500
+
+              create_custom_instance:
+                summary: Create a fully custom PokémonInstance (no PokemonBase, own fields)
+                description: >
+                  pokeId is always auto-assigned for custom instances
+                  (max custom poke_id + 1, starting at 1). Any client-provided
+                  pokeId value is silently ignored.
+                value:
+                  query: "mutation CreateCustom($nickname: String, $level: Int, $name: String, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!]) { createPokemonInstance(input: { nickname: $nickname, level: $level, name: $name, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types }) { pokemonInstance { id isCustom nickname name pokeId height weight artworkUrl typeNames stats { name baseStat } } } }"
+                  variables:
+                    nickname: "Dragonite Jr"
+                    level: 1
+                    name: "Dragonite Jr"
+                    height: 21
+                    weight: 2100
+                    imageUrl: "https://example.com/custom.png"
+                    typeNames: "dragon,flying"
+                    stats:
+                      - statName: "hp"
+                        baseStat: 91
+                      - statName: "attack"
+                        baseStat: 134
+                      - statName: "defense"
+                        baseStat: 80
+                    types:
+                      - typeName: "dragon"
+                      - typeName: "flying"
+
+              update_instance:
+                summary: Update a PokémonInstance — level/nickname, own base fields, or clear artwork
+                value:
+                  query: "mutation UpdateInstance($id: ID!, $nickname: String, $level: Int, $exp: Int, $name: String, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, nickname: $nickname, level: $level, exp: $exp, name: $name, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id nickname level exp name artworkUrl typeNames stats { name baseStat } } } }"
+                  variables:
+                    id: "<relay-gid>"
+                    level: 50
+                    nickname: "Renamed"
+
+              clear_artwork:
+                summary: Clear custom artwork and own imageUrl from a PokémonInstance
+                value:
+                  query: "mutation ClearArtwork($id: ID!, $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id artworkUrl } } }"
+                  variables:
+                    id: "<relay-gid>"
+                    clearCustomArtwork: true
+
+              delete_instance:
+                summary: Delete a PokémonInstance
+                value:
+                  query: "mutation DeleteInstance($id: ID!) { deletePokemonInstance(input: { id: $id }) { success } }"
+                  variables:
+                    id: "<relay-gid>"
+
       responses:
         '200':
           description: GraphQL response — data or errors envelope
@@ -26,8 +126,7 @@ paths:
                   data:
                     type: object
                     nullable: true
-                    description: Query result — shape varies per query (see request
-                      examples)
+                    description: Query result — shape varies per operation (see request examples)
                   errors:
                     type: array
                     nullable: true
@@ -44,42 +143,73 @@ paths:
                           type: array
                           items:
                             type: string
+
+  "/graphql#upload":
+    post:
+      summary: Upload custom artwork for a PokémonInstance (multipart)
+      tags:
+        - GraphQL
+      description: >
+        Use the Apollo Upload multipart spec to attach a custom image to a
+        PokémonInstance. Send `operations`, `map`, and the file as separate
+        form fields to POST /graphql (same URL — this entry documents the
+        multipart content-type variant).
+
+        **Implementation note**: `apollo_upload_server` (v2.1.8) wraps uploaded
+        files in `Wrappers::UploadedFile`, a `DelegateClass` of
+        `ActionDispatch::Http::UploadedFile` — not a subclass.
+        The mutation validates the upload with `respond_to?(:tempfile)` (duck
+        typing) rather than `is_a?` so both the real class and the gem wrapper
+        are accepted.
       requestBody:
+        required: true
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               required:
-              - query
+                - operations
+                - map
               properties:
-                query:
+                operations:
                   type: string
-                  description: GraphQL query string
-            examples:
-              pokemon_by_slug:
-                summary: Fetch a single Pokémon by slug
-                value:
-                  query: "{ pokemon(slug: \"bulbasaur\") { pokeId name slug weight imageUrl
-                    typeNames permalink stats { name baseStat } } }"
-              pokemons_list:
-                summary: Paginated list (first 10)
-                value:
-                  query: "{ pokemons(first: 10) { nodes { name slug typeNames permalink
-                    } pageInfo { hasNextPage endCursor } } }"
-              pokemons_search:
-                summary: Search by name
-                value:
-                  query: "{ pokemons(search: \"char\") { nodes { name slug typeNames
-                    } } }"
-              pokemons_type_filter:
-                summary: Filter by type
-                value:
-                  query: "{ pokemons(pokemonType: \"fire\", first: 5) { nodes { name
-                    typeNames } } }"
-              pokemons_cursor_pagination:
-                summary: Cursor-based next page
-                value:
-                  query: "{ pokemons(first: 10, after: \"<endCursor>\") { nodes { name
-                    } pageInfo { hasNextPage endCursor } } }"
+                  description: 'JSON string: {"query":"...","variables":{"id":"<gid>","image":null}}'
+                  example: '{"query":"mutation($id:ID!,$image:Upload!){uploadPokemonInstanceArtwork(input:{id:$id,image:$image}){pokemonInstance{artworkUrl nickname}}}","variables":{"id":"<relay-gid>","image":null}}'
+                map:
+                  type: string
+                  description: 'JSON string: {"0":["variables.image"]}'
+                  example: '{"0":["variables.image"]}'
+                "0":
+                  type: string
+                  format: binary
+                  description: The image file
+      responses:
+        '200':
+          description: Artwork uploaded — returns pokemonInstance with updated artworkUrl
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    nullable: true
+                  errors:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      properties:
+                        message:
+                          type: string
+                        locations:
+                          type: array
+                          items:
+                            type: object
+                        path:
+                          type: array
+                          items:
+                            type: string
+
 servers:
-- url: http://localhost:3000
+  - url: http://localhost:3000
