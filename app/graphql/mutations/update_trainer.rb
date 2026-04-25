@@ -1,0 +1,27 @@
+# frozen_string_literal: true
+
+module Mutations
+  class UpdateTrainer < BaseMutation
+    description "Update an existing Trainer"
+
+    argument :id,          ID,      required: true
+    argument :name,        String,  required: false
+    argument :clear_image, Boolean, required: false, description: "Purge the attached profile image"
+
+    field :trainer, Types::TrainerType, null: true
+
+    def resolve(id:, name: nil, clear_image: false)
+      trainer = context.schema.object_from_id(id, context)
+      raise GraphQL::ExecutionError, "Trainer not found" unless trainer.is_a?(Trainer)
+
+      if clear_image
+        trainer.image.purge_later if trainer.image.attached?
+      end
+
+      trainer.update!(name: name) if name.present?
+      { trainer: trainer.reload }
+    rescue ActiveRecord::RecordInvalid => e
+      raise GraphQL::ExecutionError, e.message
+    end
+  end
+end

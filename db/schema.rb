@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_24_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_24_150000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -67,6 +67,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_24_120000) do
     t.string "nickname"
     t.integer "poke_id"
     t.integer "pokemon_base_id"
+    t.integer "roster_id"
     t.string "slug"
     t.text "stats"
     t.string "type_names", default: ""
@@ -76,9 +77,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_24_120000) do
     t.index ["level"], name: "index_pokemon_instances_on_level"
     t.index ["nickname"], name: "index_pokemon_instances_on_nickname"
     t.index ["pokemon_base_id"], name: "index_pokemon_instances_on_pokemon_base_id"
+    t.index ["roster_id"], name: "index_pokemon_instances_on_roster_id"
+  end
+
+  create_table "rosters", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "trainer_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["trainer_id"], name: "index_rosters_on_trainer_id", unique: true
+  end
+
+  create_table "trainers", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "name", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_trainers_on_name"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "pokemon_instances", "pokemon_bases", column: "pokemon_base_id"
+  add_foreign_key "pokemon_instances", "rosters"
+  add_foreign_key "rosters", "trainers"
 end

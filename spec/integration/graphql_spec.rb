@@ -75,6 +75,53 @@ RSpec.describe "GraphQL API", type: :request do
               query: "mutation DeleteInstance($id: ID!) { deletePokemonInstance(input: { id: $id }) { success } }",
               variables: { id: "<relay-gid>" }
             }
+          },
+          list_trainers: {
+            summary: "List Trainers (paginated, with optional search/sort)",
+            value: {
+              query: "{ trainers(first: 10, search: \"Ash\", sortBy: NAME, sortDirection: ASC) { nodes { id name imageUrl roster { id memberCount pokemonInstances { id nickname } } } pageInfo { hasNextPage endCursor } } }"
+            }
+          },
+          get_trainer: {
+            summary: "Fetch a single Trainer by Relay global ID",
+            value: {
+              query: "{ trainer(id: \"<relay-gid>\") { id name imageUrl roster { id memberCount pokemonInstances { id nickname level artworkUrl } } } }"
+            }
+          },
+          create_trainer: {
+            summary: "Create a Trainer (Roster is auto-created)",
+            value: {
+              query: "mutation CreateTrainer($name: String!) { createTrainer(input: { name: $name }) { trainer { id name imageUrl roster { id memberCount } } } }",
+              variables: { name: "Ash Ketchum" }
+            }
+          },
+          update_trainer: {
+            summary: "Update a Trainer's name",
+            value: {
+              query: "mutation UpdateTrainer($id: ID!, $name: String) { updateTrainer(input: { id: $id, name: $name }) { trainer { id name } } }",
+              variables: { id: "<relay-gid>", name: "Gary Oak" }
+            }
+          },
+          delete_trainer: {
+            summary: "Delete a Trainer (cascade-deletes Roster; nullifies PokemonInstance roster memberships)",
+            value: {
+              query: "mutation DeleteTrainer($id: ID!) { deleteTrainer(input: { id: $id }) { success } }",
+              variables: { id: "<relay-gid>" }
+            }
+          },
+          add_pokemon_to_roster: {
+            summary: "Add a PokémonInstance to a Trainer's Roster (max 6 members)",
+            value: {
+              query: "mutation AddPokemon($rosterId: ID!, $pokemonInstanceId: ID!) { addPokemonToRoster(input: { rosterId: $rosterId, pokemonInstanceId: $pokemonInstanceId }) { roster { id memberCount pokemonInstances { id nickname } } } }",
+              variables: { rosterId: "<relay-gid-of-roster>", pokemonInstanceId: "<relay-gid-of-instance>" }
+            }
+          },
+          remove_pokemon_from_roster: {
+            summary: "Remove a PokémonInstance from a Trainer's Roster",
+            value: {
+              query: "mutation RemovePokemon($rosterId: ID!, $pokemonInstanceId: ID!) { removePokemonFromRoster(input: { rosterId: $rosterId, pokemonInstanceId: $pokemonInstanceId }) { roster { id memberCount } } }",
+              variables: { rosterId: "<relay-gid-of-roster>", pokemonInstanceId: "<relay-gid-of-instance>" }
+            }
           }
         }
       }
@@ -102,6 +149,37 @@ RSpec.describe "GraphQL API", type: :request do
                }
 
         let(:body) { { query: "{ pokemons(first: 1) { nodes { name } } }" } }
+        run_test!
+      end
+    end
+
+    post "Upload profile image for a Trainer (multipart)" do
+      tags        "GraphQL"
+      consumes    "multipart/form-data"
+      produces    "application/json"
+      description "Use the Apollo Upload multipart spec to attach a profile image to a Trainer. " \
+                  "Send `operations`, `map`, and the file as separate form fields."
+
+      parameter name: :operations, in: :formData, type: :string, required: true,
+                description: 'JSON string: {"query":"...","variables":{"id":"<gid>","image":null}}'
+      parameter name: :map, in: :formData, type: :string, required: true,
+                description: 'JSON string: {"0":["variables.image"]}'
+      parameter name: :"0", in: :formData, type: :file, required: true,
+                description: "The image file"
+
+      response "200", "Image uploaded — returns trainer with updated imageUrl" do
+        schema type: :object,
+               properties: {
+                 data: { type: :object, nullable: true },
+                 errors: { type: :array, nullable: true, items: { type: :object } }
+               }
+
+        let(:operations) do
+          '{"query":"mutation($id:ID!,$image:Upload!){uploadTrainerImage(input:{id:$id,image:$image}){trainer{id name imageUrl}}}","variables":{"id":"<gid>","image":null}}'
+        end
+        let(:map) { '{"0":["variables.image"]}' }
+        let(:"0") { fixture_file_upload(Rails.root.join("spec/fixtures/files/test.png"), "image/png") }
+
         run_test!
       end
     end

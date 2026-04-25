@@ -106,12 +106,6 @@ RSpec.describe "GraphQL QueryType" do
       expect(names).to contain_exactly("bulbasaur", "charmander")
     end
 
-    it "filters with pokeIdEq" do
-      result = execute("{ pokemons(pokeIdEq: 4) { nodes { name } } }")
-      names  = result.dig("data", "pokemons", "nodes").map { |n| n["name"] }
-      expect(names).to contain_exactly("charmander")
-    end
-
     it "combines pokeIdGt and pokeIdLt as a range" do
       result = execute("{ pokemons(pokeIdGt: 1, pokeIdLt: 10) { nodes { name } } }")
       names  = result.dig("data", "pokemons", "nodes").map { |n| n["name"] }
@@ -235,12 +229,6 @@ RSpec.describe "GraphQL QueryType" do
       result = execute("{ pokemonInstances(levelLt: 10) { nodes { nickname } } }")
       nicks = result.dig("data", "pokemonInstances", "nodes").map { |n| n["nickname"] }
       expect(nicks).to contain_exactly("Bud")
-    end
-
-    it "filters by levelEq" do
-      result = execute("{ pokemonInstances(levelEq: 50) { nodes { nickname } } }")
-      nicks = result.dig("data", "pokemonInstances", "nodes").map { |n| n["nickname"] }
-      expect(nicks).to contain_exactly("Char")
     end
 
     it "filters by nickname (partial match)" do

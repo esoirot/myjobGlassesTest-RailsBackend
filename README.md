@@ -258,6 +258,84 @@ curl http://localhost:3000/graphql \
 
 Replace `public/images/default.jpg` with the actual fallback image before deploying.
 
+## Trainer & Roster API
+
+`Trainer` represents a Pokémon trainer. Each Trainer owns exactly one `Roster`, which is auto-created on trainer creation and holds up to 6 `PokemonInstance` members. A `PokemonInstance` can belong to at most one Roster.
+
+### Trainer fields
+| Field | Type | Notes |
+|---|---|---|
+| `id` | ID | Relay global ID |
+| `name` | String | Required |
+| `imageUrl` | String | `null` when no profile image is attached |
+| `roster` | Roster | Always present (auto-created) |
+
+### Roster fields
+| Field | Type | Notes |
+|---|---|---|
+| `id` | ID | Relay global ID |
+| `trainer` | Trainer | Owner |
+| `pokemonInstances` | [PokemonInstance] | Current team members (max 6) |
+| `memberCount` | Int | Live count of current members |
+
+### Example queries
+
+```graphql
+# List trainers with search and sorting
+{
+  trainers(first: 10, search: "Ash", sortBy: NAME, sortDirection: ASC) {
+    nodes { id name imageUrl roster { id memberCount pokemonInstances { id nickname } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# Fetch a single trainer
+{ trainer(id: "<gid>") { id name imageUrl roster { id memberCount pokemonInstances { id nickname level artworkUrl } } } }
+```
+
+### Example mutations
+
+```graphql
+# Create a trainer (roster is auto-created)
+mutation {
+  createTrainer(input: { name: "Ash Ketchum" }) {
+    trainer { id name roster { id memberCount } }
+  }
+}
+
+# Update trainer name
+mutation {
+  updateTrainer(input: { id: "<gid>", name: "Gary Oak" }) {
+    trainer { id name }
+  }
+}
+
+# Delete trainer (cascade-deletes roster; roster_id on member instances is set to null)
+mutation { deleteTrainer(input: { id: "<gid>" }) { success } }
+
+# Add a PokémonInstance to the roster (max 6; instance can be in only one roster)
+mutation {
+  addPokemonToRoster(input: { rosterId: "<roster-gid>", pokemonInstanceId: "<instance-gid>" }) {
+    roster { id memberCount pokemonInstances { id nickname } }
+  }
+}
+
+# Remove a PokémonInstance from the roster
+mutation {
+  removePokemonFromRoster(input: { rosterId: "<roster-gid>", pokemonInstanceId: "<instance-gid>" }) {
+    roster { id memberCount }
+  }
+}
+```
+
+### Trainer profile image upload (Apollo Upload multipart)
+```bash
+curl http://localhost:3000/graphql \
+  -F operations='{"query":"mutation($id:ID!,$image:Upload!){uploadTrainerImage(input:{id:$id,image:$image}){trainer{id name imageUrl}}}","variables":{"id":"<gid>","image":null}}' \
+  -F map='{"0":["variables.image"]}' \
+  -F 0=@/path/to/photo.jpg
+```
+
 ## Key Features
 Import Pokémon from external GraphQL API with concurrent batching
 Automatic retry with exponential backoff on transient API failures
@@ -265,6 +343,7 @@ Store structured Pokémon data in SQLite with slug and type_names columns
 GraphQL API with Relay cursor pagination, name search, and type filtering
 Slug-based permalink addressing (`pokemon(slug:)` query + virtual `permalink` field)
 PokémonInstance CRUD with level-based stat growth, nickname logic, and custom artwork upload
+Trainer & Roster CRUD — team management with a max-6 member limit, profile image upload
 Swagger documentation for endpoints
 Test coverage with RSpec
 

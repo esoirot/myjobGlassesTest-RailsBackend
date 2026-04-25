@@ -2,6 +2,7 @@
 
 class PokemonInstance < ApplicationRecord
   belongs_to :pokemon_base, optional: true
+  belongs_to :roster, optional: true
   has_one_attached :custom_artwork
 
   serialize :stats, coder: JSON
@@ -11,13 +12,18 @@ class PokemonInstance < ApplicationRecord
   scope :search_by_nickname, ->(q) { q.present? ? where("nickname LIKE ?", "%#{q}%") : all }
   scope :filter_level_gt,    ->(v) { v.present? ? where("level > ?", v.to_i) : all }
   scope :filter_level_lt,    ->(v) { v.present? ? where("level < ?", v.to_i) : all }
-  scope :filter_level_eq,    ->(v) { v.present? ? where(level: v.to_i) : all }
 
   # Filters that check the instance's own field first (COALESCE), then fall back to pokemon_base.
   # Each scope adds a LEFT JOIN when the filter is active.
   scope :search_by_base_name, ->(q) {
     q.present? ? left_joins(:pokemon_base).where(
       "COALESCE(pokemon_instances.name, pokemon_bases.name) LIKE ?", "%#{q}%"
+    ) : all
+  }
+  scope :search_name_or_nickname, ->(q) {
+    q.present? ? left_joins(:pokemon_base).where(
+      "COALESCE(pokemon_instances.name, pokemon_bases.name) LIKE :q OR pokemon_instances.nickname LIKE :q",
+      q: "%#{q}%"
     ) : all
   }
   scope :filter_by_type, ->(t) {
@@ -33,11 +39,6 @@ class PokemonInstance < ApplicationRecord
   scope :filter_poke_id_lt, ->(v) {
     v.present? ? left_joins(:pokemon_base).where(
       "COALESCE(pokemon_instances.poke_id, pokemon_bases.poke_id) < ?", v.to_i
-    ) : all
-  }
-  scope :filter_poke_id_eq, ->(v) {
-    v.present? ? left_joins(:pokemon_base).where(
-      "COALESCE(pokemon_instances.poke_id, pokemon_bases.poke_id) = ?", v.to_i
     ) : all
   }
 

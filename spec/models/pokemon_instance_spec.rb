@@ -235,7 +235,7 @@ RSpec.describe PokemonInstance do
     end
   end
 
-  describe ".filter_poke_id_gt / filter_poke_id_lt / filter_poke_id_eq" do
+  describe ".filter_poke_id_gt / filter_poke_id_lt" do
     before do
       PokemonInstance.create!(poke_id: 10, level: 1)
       PokemonInstance.create!(poke_id: 20, level: 1)
@@ -250,18 +250,9 @@ RSpec.describe PokemonInstance do
       expect(PokemonInstance.filter_poke_id_lt(25).count).to eq(2)
     end
 
-    it "filter_poke_id_eq matches exact poke_id on own field" do
-      expect(PokemonInstance.filter_poke_id_eq(10).count).to eq(1)
-    end
-
-    it "filter_poke_id_eq matches exact poke_id on base field" do
-      expect(PokemonInstance.filter_poke_id_eq(30).count).to eq(1)
-    end
-
     it "returns all when blank" do
       expect(PokemonInstance.filter_poke_id_gt(nil).count).to eq(3)
       expect(PokemonInstance.filter_poke_id_lt(nil).count).to eq(3)
-      expect(PokemonInstance.filter_poke_id_eq(nil).count).to eq(3)
     end
   end
 
@@ -294,21 +285,6 @@ RSpec.describe PokemonInstance do
 
     it "returns all when blank" do
       expect(PokemonInstance.filter_level_lt(nil).count).to eq(3)
-    end
-  end
-
-  describe ".filter_level_eq" do
-    before do
-      build_instance(base: build_base(poke_id: 1, slug: "bulbasaur"),  level: 5)
-      build_instance(base: build_base(poke_id: 4, name: "charmander", slug: "charmander"), level: 10)
-    end
-
-    it "returns only the instance with the exact level" do
-      expect(PokemonInstance.filter_level_eq(10).map(&:level)).to contain_exactly(10)
-    end
-
-    it "returns all when blank" do
-      expect(PokemonInstance.filter_level_eq(nil).count).to eq(2)
     end
   end
 

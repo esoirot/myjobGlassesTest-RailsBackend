@@ -6,7 +6,6 @@ class PokemonBase < ApplicationRecord
   scope :filter_by_type,   ->(t) { t.present? ? where("type_names LIKE ?", "%#{t.downcase}%") : all }
   scope :filter_poke_id_gt, ->(v) { v.present? ? where("poke_id > ?", v.to_i) : all }
   scope :filter_poke_id_lt, ->(v) { v.present? ? where("poke_id < ?", v.to_i) : all }
-  scope :filter_poke_id_eq, ->(v) { v.present? ? where(poke_id: v.to_i) : all }
 
   SORTABLE_COLUMNS = %w[poke_id name weight height].freeze
   SORTABLE_STATS   = %w[hp attack defense special-attack special-defense speed].freeze

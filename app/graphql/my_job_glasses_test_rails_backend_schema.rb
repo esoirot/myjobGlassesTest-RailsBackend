@@ -21,6 +21,8 @@ class MyJobGlassesTestRailsBackendSchema < GraphQL::Schema
     case obj
     when PokemonBase     then Types::PokemonBaseType
     when PokemonInstance then Types::PokemonInstanceType
+    when Trainer         then Types::TrainerType
+    when Roster          then Types::RosterType
     else raise(GraphQL::RequiredImplementationMissingError)
     end
   end

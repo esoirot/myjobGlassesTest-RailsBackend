@@ -88,21 +88,6 @@ RSpec.describe PokemonBase do
     end
   end
 
-  describe ".filter_poke_id_eq" do
-    before do
-      build_pokemon(poke_id: 1, name: "bulbasaur",  slug: "bulbasaur")
-      build_pokemon(poke_id: 4, name: "charmander", slug: "charmander")
-    end
-
-    it "returns only the Pokémon with the exact pokeId" do
-      expect(PokemonBase.filter_poke_id_eq(4).map(&:name)).to contain_exactly("charmander")
-    end
-
-    it "returns all records when blank" do
-      expect(PokemonBase.filter_poke_id_eq(nil).count).to eq(2)
-    end
-  end
-
   describe ".apply_sort" do
     before do
       build_pokemon(poke_id: 1, name: "bulbasaur",  slug: "bulbasaur",  weight: 69,  height: 7,

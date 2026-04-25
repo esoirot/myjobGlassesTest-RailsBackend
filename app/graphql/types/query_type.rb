@@ -33,20 +33,18 @@ module Types
       argument :pokemon_type,    String,                       required: false, description: "Filter by type (e.g. fire, water)"
       argument :poke_id_gt,      Integer,                      required: false, description: "Only Pokémon with pokeId greater than this value"
       argument :poke_id_lt,      Integer,                      required: false, description: "Only Pokémon with pokeId less than this value"
-      argument :poke_id_eq,      Integer,                      required: false, description: "Exact pokeId match"
       argument :sort_by,         Types::PokemonSortFieldType,  required: false, description: "Field to sort by (default: POKE_ID ASC)"
       argument :sort_direction,  Types::SortDirectionType,     required: false, default_value: "ASC", description: "Sort direction (default: ASC)"
     end
 
     def pokemons(search: nil, pokemon_type: nil,
-                 poke_id_gt: nil, poke_id_lt: nil, poke_id_eq: nil,
+                 poke_id_gt: nil, poke_id_lt: nil,
                  sort_by: nil, sort_direction: "ASC")
       PokemonBase
         .search_by_name(search)
         .filter_by_type(pokemon_type)
         .filter_poke_id_gt(poke_id_gt)
         .filter_poke_id_lt(poke_id_lt)
-        .filter_poke_id_eq(poke_id_eq)
         .apply_sort(sort_by, sort_direction)
     end
 
@@ -67,28 +65,47 @@ module Types
       argument :pokemon_type,   String,                              required: false, description: "Filter by type (e.g. fire, water)"
       argument :poke_id_gt,     Integer,                             required: false
       argument :poke_id_lt,     Integer,                             required: false
-      argument :poke_id_eq,     Integer,                             required: false
       argument :level_gt,       Integer,                             required: false
       argument :level_lt,       Integer,                             required: false
-      argument :level_eq,       Integer,                             required: false
       argument :sort_by,        Types::PokemonInstanceSortFieldType, required: false
       argument :sort_direction, Types::SortDirectionType,            required: false, default_value: "ASC"
     end
 
     def pokemon_instances(search: nil, nickname: nil, pokemon_type: nil,
-                          poke_id_gt: nil, poke_id_lt: nil, poke_id_eq: nil,
-                          level_gt: nil, level_lt: nil, level_eq: nil,
+                          poke_id_gt: nil, poke_id_lt: nil,
+                          level_gt: nil, level_lt: nil,
                           sort_by: nil, sort_direction: "ASC")
       PokemonInstance
-        .search_by_base_name(search)
+        .search_name_or_nickname(search)
         .filter_by_type(pokemon_type)
         .filter_poke_id_gt(poke_id_gt)
         .filter_poke_id_lt(poke_id_lt)
-        .filter_poke_id_eq(poke_id_eq)
         .search_by_nickname(nickname)
         .filter_level_gt(level_gt)
         .filter_level_lt(level_lt)
-        .filter_level_eq(level_eq)
+        .apply_sort(sort_by, sort_direction)
+    end
+
+    field :trainer, Types::TrainerType, null: true,
+      description: "Fetch a single Trainer by Relay global ID" do
+      argument :id, ID, required: true
+    end
+
+    def trainer(id:)
+      obj = context.schema.object_from_id(id, context)
+      obj.is_a?(Trainer) ? obj : nil
+    end
+
+    field :trainers, Types::TrainerType.connection_type, null: false,
+      description: "Paginated Trainer list with optional search and sorting" do
+      argument :search,         String,                      required: false, description: "Filter by name (partial match)"
+      argument :sort_by,        Types::TrainerSortFieldType, required: false, description: "Field to sort by (default: ID ASC)"
+      argument :sort_direction, Types::SortDirectionType,    required: false, default_value: "ASC"
+    end
+
+    def trainers(search: nil, sort_by: nil, sort_direction: "ASC")
+      Trainer
+        .search_by_name(search)
         .apply_sort(sort_by, sort_direction)
     end
   end
