@@ -2,6 +2,9 @@
 
 module Types
   class QueryType < Types::BaseObject
+    # -------------------------------------------------------
+    # Node interface
+    # -------------------------------------------------------
     field :node, Types::NodeType, null: true, description: "Fetches an object given its ID." do
       argument :id, ID, required: true, description: "ID of the object."
     end
@@ -18,7 +21,10 @@ module Types
       ids.map { |id| context.schema.object_from_id(id, context) }
     end
 
-    field :pokemon, Types::PokemonBaseType, null: true,
+    # -------------------------------------------------------
+    # Pokemon Bases
+    # -------------------------------------------------------
+    field :pokemon, Types::PokemonBases::PokemonBaseType, null: true,
       description: "Find a Pokémon by slug" do
       argument :slug, String, required: true
     end
@@ -27,13 +33,13 @@ module Types
       PokemonBase.find_by(slug: slug)
     end
 
-    field :pokemons, Types::PokemonBaseType.connection_type, null: false,
+    field :pokemons, Types::PokemonBases::PokemonBaseType.connection_type, null: false,
       description: "Paginated Pokémon list with optional search, filters, and sorting" do
       argument :search,          String,                       required: false, description: "Filter by name (case-insensitive)"
       argument :pokemon_type,    String,                       required: false, description: "Filter by type (e.g. fire, water)"
       argument :poke_id_gt,      Integer,                      required: false, description: "Only Pokémon with pokeId greater than this value"
       argument :poke_id_lt,      Integer,                      required: false, description: "Only Pokémon with pokeId less than this value"
-      argument :sort_by,         Types::PokemonSortFieldType,  required: false, description: "Field to sort by (default: POKE_ID ASC)"
+      argument :sort_by,         Types::PokemonBases::PokemonSortFieldType,  required: false, description: "Field to sort by (default: POKE_ID ASC)"
       argument :sort_direction,  Types::SortDirectionType,     required: false, default_value: "ASC", description: "Sort direction (default: ASC)"
     end
 
@@ -48,7 +54,10 @@ module Types
         .apply_sort(sort_by, sort_direction)
     end
 
-    field :pokemon_instance, Types::PokemonInstanceType, null: true,
+    # -------------------------------------------------------
+    # Pokemon Instances
+    # -------------------------------------------------------
+    field :pokemon_instance, Types::PokemonInstances::PokemonInstanceType, null: true,
       description: "Fetch a single PokémonInstance by Relay global ID" do
       argument :id, ID, required: true
     end
@@ -58,7 +67,7 @@ module Types
       obj.is_a?(PokemonInstance) ? obj : nil
     end
 
-    field :pokemon_instances, Types::PokemonInstanceType.connection_type, null: false,
+    field :pokemon_instances, Types::PokemonInstances::PokemonInstanceType.connection_type, null: false,
       description: "Paginated PokémonInstance list with optional search, filters, and sorting" do
       argument :search,         String,                              required: false, description: "Filter by base Pokémon name"
       argument :nickname,       String,                              required: false, description: "Filter by nickname (partial match)"
@@ -68,7 +77,7 @@ module Types
       argument :level_gt,           Integer,                             required: false
       argument :level_lt,           Integer,                             required: false
       argument :not_in_any_roster,  Boolean,                             required: false, description: "When true, return only instances not assigned to any roster"
-      argument :sort_by,            Types::PokemonInstanceSortFieldType, required: false
+      argument :sort_by,            Types::PokemonInstances::PokemonInstanceSortFieldType, required: false
       argument :sort_direction,     Types::SortDirectionType,            required: false, default_value: "ASC"
     end
 
@@ -89,7 +98,10 @@ module Types
         .apply_sort(sort_by, sort_direction)
     end
 
-    field :trainer, Types::TrainerType, null: true,
+    # -------------------------------------------------------
+    # Trainers
+    # -------------------------------------------------------
+    field :trainer, Types::Trainers::TrainerType, null: true,
       description: "Fetch a single Trainer by Relay global ID" do
       argument :id, ID, required: true
     end
@@ -99,10 +111,10 @@ module Types
       obj.is_a?(Trainer) ? obj : nil
     end
 
-    field :trainers, Types::TrainerType.connection_type, null: false,
+    field :trainers, Types::Trainers::TrainerType.connection_type, null: false,
       description: "Paginated Trainer list with optional search and sorting" do
       argument :search,         String,                      required: false, description: "Filter by name (partial match)"
-      argument :sort_by,        Types::TrainerSortFieldType, required: false, description: "Field to sort by (default: ID ASC)"
+      argument :sort_by,        Types::Trainers::TrainerSortFieldType, required: false, description: "Field to sort by (default: ID ASC)"
       argument :sort_direction, Types::SortDirectionType,    required: false, default_value: "ASC"
     end
 
@@ -112,7 +124,7 @@ module Types
         .apply_sort(sort_by, sort_direction)
     end
 
-    field :top_trainers, [ Types::TrainerType ], null: false,
+    field :top_trainers, [ Types::Trainers::TrainerType ], null: false,
       description: "Trainers ranked by total roster stats (highest first)" do
       argument :limit, Integer, required: false, description: "Maximum number of trainers to return"
     end

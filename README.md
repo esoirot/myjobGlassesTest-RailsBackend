@@ -1,7 +1,10 @@
-# README
-## MyJobGlasses Test
+# 📘 Pokémon GraphQL API — Rails Project
 
-This project is a Rails API-only application that imports Pokémon data from a public GraphQL API and exposes it through its own GraphQL endpoint.
+This project is a **Rails API-only backend** that:
+- Imports Pokémon data from an external GraphQL API  
+- Stores it locally (SQLite)  
+- Exposes it via its own **GraphQL API**  
+- Supports **custom Pokémon instances, trainers, and rosters**
 
 It includes:
 
@@ -16,11 +19,18 @@ PokemonInstance CRUD with level-based stat growth and custom image uploads (Acti
 ## Tech Stack
 Ruby: 4.0.2
 Rails: 8.1.3
+Bundler
 Database: SQLite3
 API: GraphQL (graphql-ruby)
 Testing: RSpec
 Documentation: Swagger (rswag)
 Jobs: Rails ActiveJob (async adapter)
+
+## System Requirements
+Ruby 4.0.2
+Rails 8.1.3
+Bundler
+SQLite3
 
 ## Setup Instructions
 1. Clone the repository
@@ -33,44 +43,25 @@ bundle install
 3. Setup database
 rails db:create
 rails db:migrate
-
-4. Generate Pokémon seed data (fetch from external API)
-This fetches all Pokémon from the public GraphQL PokeAPI and writes them to `db/seeds/pokemons.json`.
-
-```bash
-# Default: 100 per list page, 50 concurrent detail requests
-rails runner 'GraphqlPokeApi::SeedGenerator.generate!'
-
-# Custom batch sizes
-rails runner 'GraphqlPokeApi::SeedGenerator.generate!(list_limit: 50, detail_batch_size: 25)'
-```
-
-The runner logs progress and prints a summary:
-```
-[FetchList] Page 1 | offset=0 limit=100 | fetched=100/1302
-...
-[FetchDetails] Batch 1/27 | 50 concurrent requests...
-[FetchDetails] Batch 1/27 done | ok=50 failed=0
-[FetchDetails] retrying "torterra" (attempt 1/3, wait 2s) — Non-JSON response (HTTP 504): An error occurred...
-[FetchDetails] Batch 2/27 done | ok=49 failed=0
-...
-[PokeAPI] === Seed Summary ===
-[PokeAPI]   Total declared by API : 1302
-[PokeAPI]   Successfully fetched  : 1298
-[PokeAPI]   Failed                : 4
-[PokeAPI]   Failed names          : ["missingno", ...]
-```
-
-5. Load seed data into the database
-Once `db/seeds/pokemons.json` is generated, load it:
-
 rails db:seed
 
-5. Run the server
+4. Run the server
 rails server
 
 API will be available at:
 http://localhost:3000
+
+Swagger available at :
+http://localhost:3000/api-docs
+
+## Run Tests
+bundle exec rspec
+
+## Run linter
+bundle exec rubocop
+
+## Run linter with autofix
+bundle exec rubocop -A 
 
 ## API Overview
 ### GraphQL Endpoint
@@ -129,6 +120,36 @@ rails db:seed → SQLite Database
 GraphQL API (graphql-ruby)
         ↓
 Client consumption
+
+## Generate / Update Pokémon seed data
+We can generate / update Pokémon seed data (fetch from external API)
+This fetches all Pokémon from the public GraphQL PokeAPI and writes them to `db/seeds/pokemons.json`.
+```bash
+# Default: 100 per list page, 50 concurrent detail requests
+rails runner 'GraphqlPokeApi::SeedGenerator.generate!'
+
+# Custom batch sizes
+rails runner 'GraphqlPokeApi::SeedGenerator.generate!(list_limit: 50, detail_batch_size: 25)'
+```
+
+The runner logs progress and prints a summary:
+```
+[FetchList] Page 1 | offset=0 limit=100 | fetched=100/1302
+...
+[FetchDetails] Batch 1/27 | 50 concurrent requests...
+[FetchDetails] Batch 1/27 done | ok=50 failed=0
+[FetchDetails] retrying "torterra" (attempt 1/3, wait 2s) — Non-JSON response (HTTP 504): An error occurred...
+[FetchDetails] Batch 2/27 done | ok=49 failed=0
+...
+[PokeAPI] === Seed Summary ===
+[PokeAPI]   Total declared by API : 1302
+[PokeAPI]   Successfully fetched  : 1298
+[PokeAPI]   Failed                : 4
+[PokeAPI]   Failed names          : ["missingno", ...]
+```
+
+Once `db/seeds/pokemons.json` is generated, load it:
+rails db:seed
 
 ### Seed pipeline (`lib/graphql_poke_api/`)
 | Class | Role |
@@ -337,21 +358,15 @@ curl http://localhost:3000/graphql \
 ```
 
 ## Key Features
-Import Pokémon from external GraphQL API with concurrent batching
-Automatic retry with exponential backoff on transient API failures
-Store structured Pokémon data in SQLite with slug and type_names columns
-GraphQL API with Relay cursor pagination, name search, and type filtering
-Slug-based permalink addressing (`pokemon(slug:)` query + virtual `permalink` field)
-PokémonInstance CRUD with level-based stat growth, nickname logic, and custom artwork upload
-Trainer & Roster CRUD — team management with a max-6 member limit, profile image upload
-Swagger documentation for endpoints
-Test coverage with RSpec
-
-## System Requirements
-Ruby 4.0.2
-Rails 8.1.3
-Bundler installed
-SQLite3
+- Import Pokémon from external GraphQL API with concurrent batching
+- Automatic retry with exponential backoff on transient API failures
+- Store structured Pokémon data in SQLite with slug and type_names columns
+- GraphQL API with Relay cursor pagination, name search, and type filtering
+- Slug-based permalink addressing (`pokemon(slug:)` query + virtual `permalink` field)
+- PokémonInstance CRUD with level-based stat growth, nickname logic, and custom artwork upload
+- Trainer & Roster CRUD — team management with a max-6 member limit, profile image upload
+- Swagger documentation for endpoints
+- Test coverage with RSpec
 
 ## Notes
 This project uses API-only Rails mode

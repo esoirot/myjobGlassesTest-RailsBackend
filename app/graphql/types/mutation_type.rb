@@ -2,16 +2,16 @@
 
 module Types
   class MutationType < Types::BaseObject
-    field :create_pokemon_instance,         mutation: Mutations::CreatePokemonInstance
-    field :update_pokemon_instance,         mutation: Mutations::UpdatePokemonInstance
-    field :delete_pokemon_instance,         mutation: Mutations::DeletePokemonInstance
-    field :upload_pokemon_instance_artwork, mutation: Mutations::UploadPokemonInstanceArtwork
+    field :create_pokemon_instance,         mutation: Mutations::PokemonInstances::CreatePokemonInstance
+    field :update_pokemon_instance,         mutation: Mutations::PokemonInstances::UpdatePokemonInstance
+    field :delete_pokemon_instance,         mutation: Mutations::PokemonInstances::DeletePokemonInstance
+    field :upload_pokemon_instance_artwork, mutation: Mutations::PokemonInstances::UploadPokemonInstanceArtwork
 
-    field :create_trainer,             mutation: Mutations::CreateTrainer
-    field :update_trainer,             mutation: Mutations::UpdateTrainer
-    field :delete_trainer,             mutation: Mutations::DeleteTrainer
-    field :upload_trainer_image,       mutation: Mutations::UploadTrainerImage
-    field :add_pokemon_to_roster,      mutation: Mutations::AddPokemonToRoster
-    field :remove_pokemon_from_roster, mutation: Mutations::RemovePokemonFromRoster
+    field :create_trainer,             mutation: Mutations::Trainers::CreateTrainer
+    field :update_trainer,             mutation: Mutations::Trainers::UpdateTrainer
+    field :delete_trainer,             mutation: Mutations::Trainers::DeleteTrainer
+    field :upload_trainer_image,       mutation: Mutations::Trainers::UploadTrainerImage
+    field :add_pokemon_to_roster,      mutation: Mutations::Rosters::AddPokemonToRoster
+    field :remove_pokemon_from_roster, mutation: Mutations::Rosters::RemovePokemonFromRoster
   end
 end
