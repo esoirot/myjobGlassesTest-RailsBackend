@@ -6,13 +6,9 @@ module Api
   module V1
     class TrainersController < ApplicationController
       def top_stats
-        limit = params[:limit]&.to_i
-        limit = nil if limit.to_i <= 0
-
         trainers = Trainer
           .includes(roster: { pokemon_instances: [ :pokemon_base, :custom_artwork_attachment ] })
           .sort_by { |t| -t.total_roster_stats }
-        trainers = trainers.first(limit) if limit
 
         csv_data = CSV.generate(headers: true) do |csv|
           csv << [ "Trainer", "Trainer Total Stats", "Pokémon Name", "Nickname", "Level", "Pokémon Stats Sum" ]
