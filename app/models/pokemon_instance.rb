@@ -9,9 +9,10 @@ class PokemonInstance < ApplicationRecord
   serialize :types, coder: JSON
 
   # Own-field scopes
-  scope :search_by_nickname, ->(q) { q.present? ? where("nickname LIKE ?", "%#{q}%") : all }
-  scope :filter_level_gt,    ->(v) { v.present? ? where("level > ?", v.to_i) : all }
-  scope :filter_level_lt,    ->(v) { v.present? ? where("level < ?", v.to_i) : all }
+  scope :search_by_nickname,   ->(q) { q.present? ? where("nickname LIKE ?", "%#{q}%") : all }
+  scope :filter_level_gt,      ->(v) { v.present? ? where("level > ?", v.to_i) : all }
+  scope :filter_level_lt,      ->(v) { v.present? ? where("level < ?", v.to_i) : all }
+  scope :not_in_any_roster,    ->(v) { v ? where(roster_id: nil) : all }
 
   # Filters that check the instance's own field first (COALESCE), then fall back to pokemon_base.
   # Each scope adds a LEFT JOIN when the filter is active.
@@ -48,6 +49,10 @@ class PokemonInstance < ApplicationRecord
 
   def custom?
     pokemon_base_id.nil?
+  end
+
+  def total_stats
+    computed_stats.sum { |s| s["base_stat"] }
   end
 
   # Returns the stats array to use for computation: own stats if set, else pokemon_base stats, else [].

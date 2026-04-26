@@ -1,30 +1,69 @@
 ---
+# Hand-maintained: rswag cannot place examples at the OpenAPI 3.0 media-type level
+# (requestBody.content.*.examples) through its DSL. Run `rake rswag:specs:swaggerize`
+# only to validate specs, then restore this file from version control.
 openapi: 3.0.1
 info:
   title: MyJobGlasses Pokémon API
   version: v1
-  description: >
-    GraphQL-only Rails API. Single endpoint: POST /graphql. All queries and
-    mutations are sent as JSON. Image uploads use multipart/form-data via the
-    Apollo Upload spec. Select an example from the dropdown to see each operation.
+  description: |
+    Rails 8.1 API-only app with a GraphQL endpoint and a REST CSV export.
+
+    ## GraphQL — `POST /graphql`
+
+    All queries and mutations share a single HTTP endpoint. Send a JSON body with a
+    `query` string and an optional `variables` object. File uploads use
+    `multipart/form-data` following the **Apollo Upload spec**.
+
+    ### Queries
+    | Operation | Returns |
+    |---|---|
+    | `pokemon` | Single `PokemonBase` or null |
+    | `pokemons` | `PokemonBaseConnection` — paginated |
+    | `pokemonInstance` | Single `PokemonInstance` or null |
+    | `pokemonInstances` | `PokemonInstanceConnection` — paginated |
+    | `trainer` | Single `Trainer` or null |
+    | `trainers` | `TrainerConnection` — paginated |
+    | `topTrainers` | `[Trainer!]!` sorted by `totalRosterStats` DESC |
+
+    ### Mutations
+    | Operation | Returns |
+    |---|---|
+    | `createPokemonInstance` | `{ pokemonInstance: PokemonInstance }` |
+    | `updatePokemonInstance` | `{ pokemonInstance: PokemonInstance }` |
+    | `deletePokemonInstance` | `{ success: Boolean }` |
+    | `uploadPokemonInstanceArtwork` | `{ pokemonInstance: PokemonInstance }` — multipart |
+    | `createTrainer` | `{ trainer: Trainer }` |
+    | `updateTrainer` | `{ trainer: Trainer }` |
+    | `deleteTrainer` | `{ success: Boolean }` |
+    | `uploadTrainerImage` | `{ trainer: Trainer }` — multipart |
+    | `addPokemonToRoster` | `{ roster: Roster }` |
+    | `removePokemonFromRoster` | `{ roster: Roster }` |
+
+    ## REST — `GET /api/v1/trainers/top_stats`
+
+    CSV export of trainers ranked by total computed roster stats.
+
 paths:
   "/graphql":
     post:
       summary: Execute a GraphQL query or mutation
       tags:
-        - GraphQL
-      description: >
-        Single endpoint for all Pokémon queries and mutations. Send a JSON body
-        with `query` and optional `variables`. For image uploads use the
-        multipart/form-data variant documented separately below.
+      - GraphQL
+      description: >-
+        Single endpoint for all Pokémon queries and mutations.
+        Select an operation from the Request body → Examples dropdown to see the query
+        shape and variables. The matching response example shows the exact returned structure.
+        File-upload mutations require multipart/form-data — see those examples.
       requestBody:
         required: true
         content:
+
           application/json:
             schema:
               type: object
               required:
-                - query
+              - query
               properties:
                 query:
                   type: string
@@ -33,45 +72,172 @@ paths:
                   type: object
                   nullable: true
                   description: GraphQL variables (optional)
+
             examples:
-              list_pokemons:
-                summary: List base Pokémon (paginated)
-                value:
-                  query: "{ pokemons(first: 10) { nodes { name typeNames } pageInfo { hasNextPage endCursor } } }"
 
-              get_pokemon:
-                summary: Get a single Pokémon by slug
-                value:
-                  query: "{ pokemon(slug: \"bulbasaur\") { pokeId name slug weight height imageUrl permalink typeNames stats { name baseStat } } }"
+              # ─── QUERIES ─────────────────────────────────────────────────────────
 
-              list_instances:
-                summary: List PokémonInstances with filters
-                value:
-                  query: "{ pokemonInstances(first: 10, levelGt: 5, pokemonType: \"grass\", sortBy: LEVEL, sortDirection: DESC) { nodes { id nickname level exp artworkUrl name typeNames height weight stats { name baseStat } } pageInfo { hasNextPage endCursor } } }"
+              query_pokemon:
+                summary: "Query · pokemon — single base Pokémon by slug"
+                description: |
+                  **Returns:** `PokemonBase` or `null` when slug not found.
 
-              get_instance:
-                summary: Fetch a single PokémonInstance by ID
+                  **Arguments:**
+                  | arg | type | required |
+                  |---|---|---|
+                  | `slug` | `String` | ✓ |
                 value:
-                  query: "{ pokemonInstance(id: \"<relay-gid>\") { id isCustom nickname level exp artworkUrl name slug pokeId height weight typeNames permalink stats { name baseStat } } }"
+                  query: '{ pokemon(slug: "bulbasaur") { id name slug pokeId weight height imageUrl permalink typeNames stats { name baseStat } } }'
 
-              create_real_instance:
-                summary: Create a PokémonInstance linked to a PokemonBase
+              query_pokemons:
+                summary: "Query · pokemons — paginated list (search, type, pokeId range, sort)"
+                description: |
+                  **Returns:** `PokemonBaseConnection` (Relay cursor pagination).
+
+                  **Arguments:**
+                  | arg | type | description |
+                  |---|---|---|
+                  | `first` / `last` | `Int` | Page size |
+                  | `after` / `before` | `String` | Cursor |
+                  | `search` | `String` | Name partial match |
+                  | `pokemonType` | `String` | Type filter, e.g. `"fire"` |
+                  | `pokeIdGt` / `pokeIdLt` | `Int` | pokeId range |
+                  | `sortBy` | `PokemonSortField` | `POKE_ID` `NAME` `WEIGHT` `HEIGHT` `STAT_*` |
+                  | `sortDirection` | `SortDirection` | `ASC` (default) or `DESC` |
                 value:
-                  query: "mutation CreateInstance($pokemonBaseId: ID, $nickname: String, $level: Int, $exp: Int) { createPokemonInstance(input: { pokemonBaseId: $pokemonBaseId, nickname: $nickname, level: $level, exp: $exp }) { pokemonInstance { id isCustom nickname level exp artworkUrl name typeNames stats { name baseStat } } } }"
+                  query: '{ pokemons(first: 10, search: "saur", pokemonType: "grass", pokeIdGt: 0, pokeIdLt: 500, sortBy: POKE_ID, sortDirection: ASC) { nodes { id name slug pokeId weight height imageUrl permalink typeNames stats { name baseStat } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }'
+
+              query_pokemon_instance:
+                summary: "Query · pokemonInstance — single instance by Relay global ID"
+                description: |
+                  **Returns:** `PokemonInstance` or `null` when ID not found.
+
+                  **Arguments:**
+                  | arg | type | required |
+                  |---|---|---|
+                  | `id` | `ID` (Relay GID) | ✓ |
+
+                  Base-derived fields (`name`, `slug`, `pokeId`, `weight`, `height`, `permalink`,
+                  `typeNames`) resolve from the instance's own columns first, then fall back to the
+                  linked `PokemonBase`. `stats` are level-scaled via the growth formula.
+                  `totalStats` is the sum of all scaled `baseStat` values.
+                value:
+                  query: '{ pokemonInstance(id: "<relay-gid>") { id isCustom nickname level exp artworkUrl name slug pokeId weight height permalink typeNames totalStats stats { name baseStat } } }'
+
+              query_pokemon_instances:
+                summary: "Query · pokemonInstances — paginated list (all filters + notInAnyRoster)"
+                description: |
+                  **Returns:** `PokemonInstanceConnection` (Relay cursor pagination).
+
+                  **Arguments:**
+                  | arg | type | description |
+                  |---|---|---|
+                  | `first` / `last` | `Int` | Page size |
+                  | `after` / `before` | `String` | Cursor |
+                  | `search` | `String` | OR match on base name **and** instance nickname |
+                  | `nickname` | `String` | Instance nickname partial match only |
+                  | `pokemonType` | `String` | Type filter — checks own `type_names` then base |
+                  | `pokeIdGt` / `pokeIdLt` | `Int` | pokeId range — COALESCE own → base |
+                  | `levelGt` / `levelLt` | `Int` | Level range (own column) |
+                  | `notInAnyRoster` | `Boolean` | When `true`, only unassigned instances |
+                  | `sortBy` | `PokemonInstanceSortField` | All base fields + `LEVEL` `NICKNAME` `EXP` |
+                  | `sortDirection` | `SortDirection` | `ASC` (default) or `DESC` |
+                value:
+                  query: '{ pokemonInstances(first: 10, search: "bulba", nickname: "Fluffy", pokemonType: "grass", pokeIdGt: 0, pokeIdLt: 500, levelGt: 5, levelLt: 100, notInAnyRoster: true, sortBy: LEVEL, sortDirection: DESC) { nodes { id isCustom nickname level exp artworkUrl name slug pokeId weight height permalink typeNames totalStats stats { name baseStat } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }'
+
+              query_trainer:
+                summary: "Query · trainer — single Trainer by Relay global ID"
+                description: |
+                  **Returns:** `Trainer` or `null` when ID not found.
+
+                  **Arguments:**
+                  | arg | type | required |
+                  |---|---|---|
+                  | `id` | `ID` (Relay GID) | ✓ |
+
+                  `totalRosterStats` is the sum of every roster member's `totalStats`.
+                  `roster.pokemonInstances` is a plain list bounded to 6 (no pagination).
+                value:
+                  query: '{ trainer(id: "<relay-gid>") { id name imageUrl totalRosterStats roster { id memberCount pokemonInstances { id nickname name level artworkUrl totalStats stats { name baseStat } } } } }'
+
+              query_trainers:
+                summary: "Query · trainers — paginated list (search, sort)"
+                description: |
+                  **Returns:** `TrainerConnection` (Relay cursor pagination).
+
+                  **Arguments:**
+                  | arg | type | description |
+                  |---|---|---|
+                  | `first` / `last` | `Int` | Page size |
+                  | `after` / `before` | `String` | Cursor |
+                  | `search` | `String` | Trainer name partial match |
+                  | `sortBy` | `TrainerSortField` | `ID` (default) or `NAME` |
+                  | `sortDirection` | `SortDirection` | `ASC` (default) or `DESC` |
+                value:
+                  query: '{ trainers(first: 10, search: "Ash", sortBy: NAME, sortDirection: ASC) { nodes { id name imageUrl totalRosterStats roster { id memberCount pokemonInstances { id nickname } } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }'
+
+              query_top_trainers:
+                summary: "Query · topTrainers — ranked by total roster stats (highest first)"
+                description: |
+                  **Returns:** `[Trainer!]!` — plain list, already sorted by `totalRosterStats` DESC.
+                  Sorting is computed in Ruby after eager-loading all roster members and their stats.
+
+                  **Arguments:**
+                  | arg | type | description |
+                  |---|---|---|
+                  | `limit` | `Int` | Max trainers to return (default — all) |
+                value:
+                  query: '{ topTrainers(limit: 10) { id name imageUrl totalRosterStats roster { id memberCount pokemonInstances { id nickname name level artworkUrl totalStats stats { name baseStat } } } } }'
+
+              # ─── MUTATIONS — POKÉMON INSTANCES ────────────────────────────────────
+
+              mutation_create_instance_linked:
+                summary: "Mutation · createPokemonInstance — linked to PokemonBase"
+                description: |
+                  **Returns:** `{ pokemonInstance: PokemonInstance }`.
+
+                  **Input fields:**
+                  | field | type | description |
+                  |---|---|---|
+                  | `pokemonBaseId` | `ID` | Relay GID of the PokemonBase to link |
+                  | `nickname` | `String` | Optional display nickname |
+                  | `level` | `Int` | Defaults to 1 |
+                  | `exp` | `Int` | Defaults to 0 |
+
+                  Computed `stats` are level-scaled from the base's stats using the growth formula.
+                  `isCustom` is `false` when `pokemonBaseId` is provided.
+                value:
+                  query: 'mutation CreateInstance($pokemonBaseId: ID, $nickname: String, $level: Int, $exp: Int) { createPokemonInstance(input: { pokemonBaseId: $pokemonBaseId, nickname: $nickname, level: $level, exp: $exp }) { pokemonInstance { id isCustom nickname level exp artworkUrl name slug pokeId typeNames totalStats stats { name baseStat } } } }'
                   variables:
                     pokemonBaseId: "<relay-gid-of-pokemon-base>"
                     nickname: "Fluffy"
                     level: 25
                     exp: 3500
 
-              create_custom_instance:
-                summary: Create a fully custom PokémonInstance (no PokemonBase, own fields)
-                description: >
-                  pokeId is always auto-assigned for custom instances
-                  (max custom poke_id + 1, starting at 1). Any client-provided
-                  pokeId value is silently ignored.
+              mutation_create_instance_custom:
+                summary: "Mutation · createPokemonInstance — fully custom (no PokemonBase)"
+                description: |
+                  **Returns:** `{ pokemonInstance: PokemonInstance }`.
+
+                  **Input fields:**
+                  | field | type | description |
+                  |---|---|---|
+                  | `nickname` | `String` | Display nickname |
+                  | `level` | `Int` | Defaults to 1 |
+                  | `exp` | `Int` | Defaults to 0 |
+                  | `name` | `String` | Own name column |
+                  | `slug` | `String` | Own slug |
+                  | `height` | `Int` | Own height |
+                  | `weight` | `Int` | Own weight |
+                  | `imageUrl` | `String` | Own image URL |
+                  | `typeNames` | `String` | Comma-separated type names, e.g. `"dragon,flying"` |
+                  | `stats` | `[StatInput!]` | `{ statName, baseStat }` array |
+                  | `types` | `[TypeInput!]` | `{ typeName }` array |
+
+                  `pokeId` is **auto-assigned**: `max(custom instance poke_ids) + 1`.
+                  Any client-provided `pokeId` is overwritten. `isCustom` is `true`.
                 value:
-                  query: "mutation CreateCustom($nickname: String, $level: Int, $name: String, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!]) { createPokemonInstance(input: { nickname: $nickname, level: $level, name: $name, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types }) { pokemonInstance { id isCustom nickname name pokeId height weight artworkUrl typeNames stats { name baseStat } } } }"
+                  query: 'mutation CreateCustom($nickname: String, $level: Int, $name: String, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!]) { createPokemonInstance(input: { nickname: $nickname, level: $level, name: $name, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types }) { pokemonInstance { id isCustom nickname name pokeId height weight artworkUrl typeNames totalStats stats { name baseStat } } } }'
                   variables:
                     nickname: "Dragonite Jr"
                     level: 1
@@ -81,111 +247,225 @@ paths:
                     imageUrl: "https://example.com/custom.png"
                     typeNames: "dragon,flying"
                     stats:
-                      - statName: "hp"
-                        baseStat: 91
-                      - statName: "attack"
-                        baseStat: 134
-                      - statName: "defense"
-                        baseStat: 80
+                    - statName: hp
+                      baseStat: 91
+                    - statName: attack
+                      baseStat: 134
                     types:
-                      - typeName: "dragon"
-                      - typeName: "flying"
+                    - typeName: dragon
+                    - typeName: flying
 
-              update_instance:
-                summary: Update a PokémonInstance — level/nickname, own base fields, or clear artwork
+              mutation_update_instance:
+                summary: "Mutation · updatePokemonInstance — partial update (any own field)"
+                description: |
+                  **Returns:** `{ pokemonInstance: PokemonInstance }`.
+
+                  Only provided fields are changed; omitted fields are untouched.
+                  Own-field values always take priority over PokemonBase values in resolvers.
+
+                  **Input fields:**
+                  | field | type | description |
+                  |---|---|---|
+                  | `id` | `ID!` | Relay GID of the instance — **required** |
+                  | `nickname` | `String` | New nickname |
+                  | `level` | `Int` | New level |
+                  | `exp` | `Int` | New exp |
+                  | `name` | `String` | Own name override |
+                  | `slug` | `String` | Own slug override |
+                  | `pokeId` | `Int` | Own pokeId override |
+                  | `height` | `Int` | Own height override |
+                  | `weight` | `Int` | Own weight override |
+                  | `imageUrl` | `String` | Own image URL override |
+                  | `typeNames` | `String` | Own type names override |
+                  | `stats` | `[StatInput!]` | Own stats override |
+                  | `types` | `[TypeInput!]` | Own types override |
+                  | `clearCustomArtwork` | `Boolean` | `true` → purge uploaded artwork, set `image_url` to null |
                 value:
-                  query: "mutation UpdateInstance($id: ID!, $nickname: String, $level: Int, $exp: Int, $name: String, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, nickname: $nickname, level: $level, exp: $exp, name: $name, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id nickname level exp name artworkUrl typeNames stats { name baseStat } } } }"
+                  query: 'mutation UpdateInstance($id: ID!, $nickname: String, $level: Int, $exp: Int, $name: String, $slug: String, $pokeId: Int, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!], $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, nickname: $nickname, level: $level, exp: $exp, name: $name, slug: $slug, pokeId: $pokeId, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id nickname level exp name slug pokeId height weight artworkUrl typeNames totalStats stats { name baseStat } } } }'
                   variables:
                     id: "<relay-gid>"
                     level: 50
                     nickname: "Renamed"
 
-              clear_artwork:
-                summary: Clear custom artwork and own imageUrl from a PokémonInstance
+              mutation_delete_instance:
+                summary: "Mutation · deletePokemonInstance"
+                description: |
+                  **Returns:** `{ success: Boolean }`.
+
+                  Permanently deletes the instance. Active Storage attachments are purged.
+                  If the instance was a roster member, the roster slot is freed (member count drops).
+
+                  **Input fields:**
+                  | field | type | required |
+                  |---|---|---|
+                  | `id` | `ID!` (Relay GID) | ✓ |
                 value:
-                  query: "mutation ClearArtwork($id: ID!, $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id artworkUrl } } }"
+                  query: 'mutation DeleteInstance($id: ID!) { deletePokemonInstance(input: { id: $id }) { success } }'
                   variables:
                     id: "<relay-gid>"
-                    clearCustomArtwork: true
 
-              delete_instance:
-                summary: Delete a PokémonInstance
+              # ─── MUTATIONS — TRAINERS ──────────────────────────────────────────────
+
+              mutation_create_trainer:
+                summary: "Mutation · createTrainer — Roster auto-created in same transaction"
+                description: |
+                  **Returns:** `{ trainer: Trainer }`.
+
+                  A `Roster` row is created in the same DB transaction via `after_create :create_roster!`.
+                  The trainer's `imageUrl` is `null` until `uploadTrainerImage` is called.
+
+                  **Input fields:**
+                  | field | type | description |
+                  |---|---|---|
+                  | `name` | `String!` | Trainer name — required, must be present |
+                  | `image` | `Upload` | Optional profile image (multipart only — use uploadTrainerImage instead) |
                 value:
-                  query: "mutation DeleteInstance($id: ID!) { deletePokemonInstance(input: { id: $id }) { success } }"
+                  query: 'mutation CreateTrainer($name: String!) { createTrainer(input: { name: $name }) { trainer { id name imageUrl totalRosterStats roster { id memberCount } } } }'
+                  variables:
+                    name: "Ash Ketchum"
+
+              mutation_update_trainer:
+                summary: "Mutation · updateTrainer — update Trainer name"
+                description: |
+                  **Returns:** `{ trainer: Trainer }`.
+
+                  Only `name` can be updated here; to change the profile image use
+                  `uploadTrainerImage` (multipart).
+
+                  **Input fields:**
+                  | field | type | required |
+                  |---|---|---|
+                  | `id` | `ID!` (Relay GID) | ✓ |
+                  | `name` | `String` | New name |
+                value:
+                  query: 'mutation UpdateTrainer($id: ID!, $name: String) { updateTrainer(input: { id: $id, name: $name }) { trainer { id name } } }'
+                  variables:
+                    id: "<relay-gid>"
+                    name: "Gary Oak"
+
+              mutation_delete_trainer:
+                summary: "Mutation · deleteTrainer — cascade-destroys Roster; nullifies instance memberships"
+                description: |
+                  **Returns:** `{ success: Boolean }`.
+
+                  Cascade behaviour:
+                  - The associated `Roster` row is hard-deleted (`dependent: :destroy`).
+                  - Roster members have their `roster_id` set to `NULL` — the `PokemonInstance`
+                    records themselves are **not** deleted.
+
+                  **Input fields:**
+                  | field | type | required |
+                  |---|---|---|
+                  | `id` | `ID!` (Relay GID) | ✓ |
+                value:
+                  query: 'mutation DeleteTrainer($id: ID!) { deleteTrainer(input: { id: $id }) { success } }'
                   variables:
                     id: "<relay-gid>"
 
-      responses:
-        '200':
-          description: GraphQL response — data or errors envelope
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    nullable: true
-                    description: Query result — shape varies per operation (see request examples)
-                  errors:
-                    type: array
-                    nullable: true
-                    items:
-                      type: object
-                      properties:
-                        message:
-                          type: string
-                        locations:
-                          type: array
-                          items:
-                            type: object
-                        path:
-                          type: array
-                          items:
-                            type: string
+              # ─── MUTATIONS — ROSTER ───────────────────────────────────────────────
 
-  "/graphql#upload":
-    post:
-      summary: Upload custom artwork for a PokémonInstance (multipart)
-      tags:
-        - GraphQL
-      description: >
-        Use the Apollo Upload multipart spec to attach a custom image to a
-        PokémonInstance. Send `operations`, `map`, and the file as separate
-        form fields to POST /graphql (same URL — this entry documents the
-        multipart content-type variant).
+              mutation_add_to_roster:
+                summary: "Mutation · addPokemonToRoster — max 6 members per Roster"
+                description: |
+                  **Returns:** `{ roster: Roster }`.
 
-        **Implementation note**: `apollo_upload_server` (v2.1.8) wraps uploaded
-        files in `Wrappers::UploadedFile`, a `DelegateClass` of
-        `ActionDispatch::Http::UploadedFile` — not a subclass.
-        The mutation validates the upload with `respond_to?(:tempfile)` (duck
-        typing) rather than `is_a?` so both the real class and the gem wrapper
-        are accepted.
-      requestBody:
-        required: true
-        content:
+                  Raises a GraphQL execution error if:
+                  - The Roster already has 6 members.
+                  - The instance already belongs to a different Roster.
+
+                  Sets `roster_id` on the `PokemonInstance` row.
+
+                  **Input fields:**
+                  | field | type | required |
+                  |---|---|---|
+                  | `rosterId` | `ID!` (Relay GID) | ✓ |
+                  | `pokemonInstanceId` | `ID!` (Relay GID) | ✓ |
+                value:
+                  query: 'mutation AddPokemon($rosterId: ID!, $pokemonInstanceId: ID!) { addPokemonToRoster(input: { rosterId: $rosterId pokemonInstanceId: $pokemonInstanceId }) { roster { id memberCount pokemonInstances { id nickname name level artworkUrl totalStats } } } }'
+                  variables:
+                    rosterId: "<relay-gid-of-roster>"
+                    pokemonInstanceId: "<relay-gid-of-instance>"
+
+              mutation_remove_from_roster:
+                summary: "Mutation · removePokemonFromRoster — sets roster_id to null on instance"
+                description: |
+                  **Returns:** `{ roster: Roster }`.
+
+                  Sets `roster_id = NULL` on the `PokemonInstance` row; the instance is not deleted.
+                  Raises a GraphQL execution error if the instance is not a member of that Roster.
+
+                  **Input fields:**
+                  | field | type | required |
+                  |---|---|---|
+                  | `rosterId` | `ID!` (Relay GID) | ✓ |
+                  | `pokemonInstanceId` | `ID!` (Relay GID) | ✓ |
+                value:
+                  query: 'mutation RemovePokemon($rosterId: ID!, $pokemonInstanceId: ID!) { removePokemonFromRoster(input: { rosterId: $rosterId pokemonInstanceId: $pokemonInstanceId }) { roster { id memberCount } } }'
+                  variables:
+                    rosterId: "<relay-gid-of-roster>"
+                    pokemonInstanceId: "<relay-gid-of-instance>"
+
+          # ─── MULTIPART / FILE UPLOADS ──────────────────────────────────────────
           multipart/form-data:
             schema:
               type: object
               required:
-                - operations
-                - map
+              - operations
+              - map
               properties:
                 operations:
                   type: string
-                  description: 'JSON string: {"query":"...","variables":{"id":"<gid>","image":null}}'
-                  example: '{"query":"mutation($id:ID!,$image:Upload!){uploadPokemonInstanceArtwork(input:{id:$id,image:$image}){pokemonInstance{artworkUrl nickname}}}","variables":{"id":"<relay-gid>","image":null}}'
+                  description: >-
+                    JSON string — {"query":"...mutation...","variables":{"id":"<gid>","image":null}}
                 map:
                   type: string
-                  description: 'JSON string: {"0":["variables.image"]}'
-                  example: '{"0":["variables.image"]}'
+                  description: >-
+                    JSON string mapping the file part to its variable path — {"0":["variables.image"]}
                 "0":
                   type: string
                   format: binary
-                  description: The image file
+                  description: The image file (PNG, JPG, etc.)
+            examples:
+              mutation_upload_trainer_image:
+                summary: "Mutation · uploadTrainerImage — attach or replace Trainer profile image"
+                description: |
+                  **Returns:** `{ trainer: Trainer }`.
+
+                  Attaches or replaces the Trainer's profile image using Active Storage.
+                  Subsequent calls to `trainer { imageUrl }` return the blob URL.
+
+                  Send three form fields following the **Apollo Upload spec**:
+                  - `operations` — JSON with the mutation query and `"image": null`
+                  - `map` — JSON mapping the file part key to `variables.image`
+                  - `0` — the binary file content
+                value:
+                  operations: >-
+                    {"query":"mutation($id:ID!,$image:Upload!){ uploadTrainerImage(input:{id:$id,image:$image}){ trainer{ id name imageUrl } } }","variables":{"id":"<relay-gid>","image":null}}
+                  map: '{"0":["variables.image"]}'
+                  "0": "<binary image file>"
+
+              mutation_upload_pokemon_artwork:
+                summary: "Mutation · uploadPokemonInstanceArtwork — attach custom artwork to a PokémonInstance"
+                description: |
+                  **Returns:** `{ pokemonInstance: { id, artworkUrl, nickname } }`.
+
+                  Attaches a custom image to the instance via Active Storage.
+                  Once attached, `artworkUrl` returns the blob URL and the display nickname
+                  falls back to `"custom pokémon"` if no nickname is stored.
+
+                  Send three form fields following the **Apollo Upload spec**:
+                  - `operations` — JSON with the mutation query and `"image": null`
+                  - `map` — JSON mapping the file part key to `variables.image`
+                  - `0` — the binary file content
+                value:
+                  operations: >-
+                    {"query":"mutation($id:ID!,$image:Upload!){ uploadPokemonInstanceArtwork(input:{id:$id,image:$image}){ pokemonInstance{ id artworkUrl nickname } } }","variables":{"id":"<relay-gid>","image":null}}
+                  map: '{"0":["variables.image"]}'
+                  "0": "<binary image file>"
+
       responses:
         '200':
-          description: Artwork uploaded — returns pokemonInstance with updated artworkUrl
+          description: GraphQL response envelope — `data` on success, `errors` on failure (HTTP 200 in both cases)
           content:
             application/json:
               schema:
@@ -194,6 +474,7 @@ paths:
                   data:
                     type: object
                     nullable: true
+                    description: Query/mutation result — shape varies per operation (see examples)
                   errors:
                     type: array
                     nullable: true
@@ -211,5 +492,492 @@ paths:
                           items:
                             type: string
 
+              examples:
+
+                # ─── QUERY RESPONSES ──────────────────────────────────────────────
+
+                query_pokemon:
+                  summary: "Response · pokemon"
+                  value:
+                    data:
+                      pokemon:
+                        id: "Z2lkOi8vYXBpL1Bva2Vtb25CYXNlLzE="
+                        name: "bulbasaur"
+                        slug: "bulbasaur"
+                        pokeId: 1
+                        weight: 69
+                        height: 7
+                        imageUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                        permalink: "/pokemon/bulbasaur"
+                        typeNames:
+                        - grass
+                        - poison
+                        stats:
+                        - name: hp
+                          baseStat: 45
+                        - name: attack
+                          baseStat: 49
+                        - name: defense
+                          baseStat: 49
+                        - name: special-attack
+                          baseStat: 65
+                        - name: special-defense
+                          baseStat: 65
+                        - name: speed
+                          baseStat: 45
+
+                query_pokemons:
+                  summary: "Response · pokemons"
+                  value:
+                    data:
+                      pokemons:
+                        nodes:
+                        - id: "Z2lkOi8vYXBpL1Bva2Vtb25CYXNlLzE="
+                          name: "bulbasaur"
+                          slug: "bulbasaur"
+                          pokeId: 1
+                          weight: 69
+                          height: 7
+                          imageUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                          permalink: "/pokemon/bulbasaur"
+                          typeNames:
+                          - grass
+                          - poison
+                          stats:
+                          - name: hp
+                            baseStat: 45
+                          - name: attack
+                            baseStat: 49
+                        - id: "Z2lkOi8vYXBpL1Bva2Vtb25CYXNlLzI="
+                          name: "ivysaur"
+                          slug: "ivysaur"
+                          pokeId: 2
+                          weight: 130
+                          height: 10
+                          imageUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/2.png"
+                          permalink: "/pokemon/ivysaur"
+                          typeNames:
+                          - grass
+                          - poison
+                          stats:
+                          - name: hp
+                            baseStat: 60
+                          - name: attack
+                            baseStat: 62
+                        pageInfo:
+                          hasNextPage: true
+                          hasPreviousPage: false
+                          startCursor: "MQ=="
+                          endCursor: "Mg=="
+
+                query_pokemon_instance:
+                  summary: "Response · pokemonInstance"
+                  value:
+                    data:
+                      pokemonInstance:
+                        id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                        isCustom: false
+                        nickname: "Fluffy"
+                        level: 25
+                        exp: 3500
+                        artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                        name: "bulbasaur"
+                        slug: "bulbasaur"
+                        pokeId: 1
+                        weight: 69
+                        height: 7
+                        permalink: "/pokemon/bulbasaur"
+                        typeNames:
+                        - grass
+                        - poison
+                        totalStats: 564
+                        stats:
+                        - name: hp
+                          baseStat: 81
+                        - name: attack
+                          baseStat: 86
+                        - name: defense
+                          baseStat: 86
+                        - name: special-attack
+                          baseStat: 105
+                        - name: special-defense
+                          baseStat: 105
+                        - name: speed
+                          baseStat: 81
+
+                query_pokemon_instances:
+                  summary: "Response · pokemonInstances"
+                  value:
+                    data:
+                      pokemonInstances:
+                        nodes:
+                        - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                          isCustom: false
+                          nickname: "Fluffy"
+                          level: 25
+                          exp: 3500
+                          artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                          name: "bulbasaur"
+                          slug: "bulbasaur"
+                          pokeId: 1
+                          weight: 69
+                          height: 7
+                          permalink: "/pokemon/bulbasaur"
+                          typeNames:
+                          - grass
+                          - poison
+                          totalStats: 564
+                          stats:
+                          - name: hp
+                            baseStat: 81
+                          - name: attack
+                            baseStat: 86
+                        pageInfo:
+                          hasNextPage: false
+                          hasPreviousPage: false
+                          startCursor: "MQ=="
+                          endCursor: "MQ=="
+
+                query_trainer:
+                  summary: "Response · trainer"
+                  value:
+                    data:
+                      trainer:
+                        id: "Z2lkOi8vYXBpL1RyYWluZXIvMQ=="
+                        name: "Ash Ketchum"
+                        imageUrl: "http://localhost:3000/rails/active_storage/blobs/redirect/eyJ.../ash.png"
+                        totalRosterStats: 1128
+                        roster:
+                          id: "Z2lkOi8vYXBpL1Jvc3Rlci8x"
+                          memberCount: 2
+                          pokemonInstances:
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                            nickname: "Fluffy"
+                            name: "bulbasaur"
+                            level: 25
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                            totalStats: 564
+                            stats:
+                            - name: hp
+                              baseStat: 81
+                            - name: attack
+                              baseStat: 86
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8y"
+                            nickname: "Charmy"
+                            name: "charmander"
+                            level: 20
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/4.png"
+                            totalStats: 564
+                            stats:
+                            - name: hp
+                              baseStat: 72
+                            - name: attack
+                              baseStat: 91
+
+                query_trainers:
+                  summary: "Response · trainers"
+                  value:
+                    data:
+                      trainers:
+                        nodes:
+                        - id: "Z2lkOi8vYXBpL1RyYWluZXIvMQ=="
+                          name: "Ash Ketchum"
+                          imageUrl: "http://localhost:3000/rails/active_storage/blobs/redirect/eyJ.../ash.png"
+                          totalRosterStats: 1128
+                          roster:
+                            id: "Z2lkOi8vYXBpL1Jvc3Rlci8x"
+                            memberCount: 2
+                            pokemonInstances:
+                            - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                              nickname: "Fluffy"
+                        - id: "Z2lkOi8vYXBpL1RyYWluZXIvMg=="
+                          name: "Gary Oak"
+                          imageUrl: null
+                          totalRosterStats: 0
+                          roster:
+                            id: "Z2lkOi8vYXBpL1Jvc3Rlci8y"
+                            memberCount: 0
+                            pokemonInstances: []
+                        pageInfo:
+                          hasNextPage: false
+                          hasPreviousPage: false
+                          startCursor: "MQ=="
+                          endCursor: "Mg=="
+
+                query_top_trainers:
+                  summary: "Response · topTrainers"
+                  value:
+                    data:
+                      topTrainers:
+                      - id: "Z2lkOi8vYXBpL1RyYWluZXIvMQ=="
+                        name: "Ash Ketchum"
+                        imageUrl: "http://localhost:3000/rails/active_storage/blobs/redirect/eyJ.../ash.png"
+                        totalRosterStats: 1128
+                        roster:
+                          id: "Z2lkOi8vYXBpL1Jvc3Rlci8x"
+                          memberCount: 2
+                          pokemonInstances:
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                            nickname: "Fluffy"
+                            name: "bulbasaur"
+                            level: 25
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                            totalStats: 564
+                            stats:
+                            - name: hp
+                              baseStat: 81
+                            - name: attack
+                              baseStat: 86
+                      - id: "Z2lkOi8vYXBpL1RyYWluZXIvMg=="
+                        name: "Gary Oak"
+                        imageUrl: null
+                        totalRosterStats: 490
+                        roster:
+                          id: "Z2lkOi8vYXBpL1Jvc3Rlci8y"
+                          memberCount: 1
+                          pokemonInstances:
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8y"
+                            nickname: "Squirt"
+                            name: "squirtle"
+                            level: 30
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/7.png"
+                            totalStats: 490
+                            stats:
+                            - name: hp
+                              baseStat: 88
+                            - name: attack
+                              baseStat: 78
+
+                # ─── MUTATION RESPONSES ───────────────────────────────────────────
+
+                mutation_create_instance_linked:
+                  summary: "Response · createPokemonInstance (linked)"
+                  value:
+                    data:
+                      createPokemonInstance:
+                        pokemonInstance:
+                          id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8z"
+                          isCustom: false
+                          nickname: "Fluffy"
+                          level: 25
+                          exp: 3500
+                          artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                          name: "bulbasaur"
+                          slug: "bulbasaur"
+                          pokeId: 1
+                          typeNames:
+                          - grass
+                          - poison
+                          totalStats: 564
+                          stats:
+                          - name: hp
+                            baseStat: 81
+                          - name: attack
+                            baseStat: 86
+                          - name: defense
+                            baseStat: 86
+                          - name: special-attack
+                            baseStat: 105
+                          - name: special-defense
+                            baseStat: 105
+                          - name: speed
+                            baseStat: 81
+
+                mutation_create_instance_custom:
+                  summary: "Response · createPokemonInstance (custom)"
+                  value:
+                    data:
+                      createPokemonInstance:
+                        pokemonInstance:
+                          id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS80"
+                          isCustom: true
+                          nickname: "Dragonite Jr"
+                          name: "Dragonite Jr"
+                          pokeId: 1
+                          height: 21
+                          weight: 2100
+                          artworkUrl: "https://example.com/custom.png"
+                          typeNames:
+                          - dragon
+                          - flying
+                          totalStats: 225
+                          stats:
+                          - name: hp
+                            baseStat: 91
+                          - name: attack
+                            baseStat: 134
+
+                mutation_update_instance:
+                  summary: "Response · updatePokemonInstance"
+                  value:
+                    data:
+                      updatePokemonInstance:
+                        pokemonInstance:
+                          id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                          nickname: "Renamed"
+                          level: 50
+                          exp: 3500
+                          name: "bulbasaur"
+                          slug: "bulbasaur"
+                          pokeId: 1
+                          height: 7
+                          weight: 69
+                          artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                          typeNames:
+                          - grass
+                          - poison
+                          totalStats: 880
+                          stats:
+                          - name: hp
+                            baseStat: 135
+                          - name: attack
+                            baseStat: 143
+                          - name: defense
+                            baseStat: 143
+                          - name: special-attack
+                            baseStat: 176
+                          - name: special-defense
+                            baseStat: 176
+                          - name: speed
+                            baseStat: 135
+
+                mutation_delete_instance:
+                  summary: "Response · deletePokemonInstance"
+                  value:
+                    data:
+                      deletePokemonInstance:
+                        success: true
+
+                mutation_create_trainer:
+                  summary: "Response · createTrainer"
+                  value:
+                    data:
+                      createTrainer:
+                        trainer:
+                          id: "Z2lkOi8vYXBpL1RyYWluZXIvMw=="
+                          name: "Ash Ketchum"
+                          imageUrl: null
+                          totalRosterStats: 0
+                          roster:
+                            id: "Z2lkOi8vYXBpL1Jvc3Rlci8z"
+                            memberCount: 0
+
+                mutation_update_trainer:
+                  summary: "Response · updateTrainer"
+                  value:
+                    data:
+                      updateTrainer:
+                        trainer:
+                          id: "Z2lkOi8vYXBpL1RyYWluZXIvMQ=="
+                          name: "Gary Oak"
+
+                mutation_delete_trainer:
+                  summary: "Response · deleteTrainer"
+                  value:
+                    data:
+                      deleteTrainer:
+                        success: true
+
+                mutation_add_to_roster:
+                  summary: "Response · addPokemonToRoster"
+                  value:
+                    data:
+                      addPokemonToRoster:
+                        roster:
+                          id: "Z2lkOi8vYXBpL1Jvc3Rlci8x"
+                          memberCount: 3
+                          pokemonInstances:
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                            nickname: "Fluffy"
+                            name: "bulbasaur"
+                            level: 25
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/1.png"
+                            totalStats: 564
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8y"
+                            nickname: "Charmy"
+                            name: "charmander"
+                            level: 20
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/4.png"
+                            totalStats: 564
+                          - id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8z"
+                            nickname: "Squirt"
+                            name: "squirtle"
+                            level: 15
+                            artworkUrl: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/7.png"
+                            totalStats: 390
+
+                mutation_remove_from_roster:
+                  summary: "Response · removePokemonFromRoster"
+                  value:
+                    data:
+                      removePokemonFromRoster:
+                        roster:
+                          id: "Z2lkOi8vYXBpL1Jvc3Rlci8x"
+                          memberCount: 2
+
+                mutation_upload_trainer_image:
+                  summary: "Response · uploadTrainerImage"
+                  value:
+                    data:
+                      uploadTrainerImage:
+                        trainer:
+                          id: "Z2lkOi8vYXBpL1RyYWluZXIvMQ=="
+                          name: "Ash Ketchum"
+                          imageUrl: "http://localhost:3000/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBZz09IiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--abc123/ash.png"
+
+                mutation_upload_pokemon_artwork:
+                  summary: "Response · uploadPokemonInstanceArtwork"
+                  value:
+                    data:
+                      uploadPokemonInstanceArtwork:
+                        pokemonInstance:
+                          id: "Z2lkOi8vYXBpL1Bva2Vtb25JbnN0YW5jZS8x"
+                          artworkUrl: "http://localhost:3000/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBZz09IiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--abc123/custom.png"
+                          nickname: "Fluffy"
+
+  "/api/v1/trainers/top_stats":
+    get:
+      summary: Export top trainers by total roster stats as CSV
+      tags:
+      - Trainers
+      description: >-
+        Returns trainers sorted by total computed roster stats (highest first).
+        One row per roster member per trainer; trainers with an empty roster emit one
+        row with nil Pokémon columns.
+        Columns: Trainer, Trainer Total Stats, Pokémon Name, Nickname, Level, Pokémon Stats Sum.
+        Nickname follows the same display logic as the GraphQL type — stored nickname,
+        then "custom pokémon" if artwork attached, then PokemonBase name, then "custom pokémon".
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        description: Maximum number of trainers to return (default — all)
+        schema:
+          type: integer
+          example: 10
+      responses:
+        '200':
+          description: CSV file attachment — best-trainers.csv
+          headers:
+            Content-Disposition:
+              description: Instructs the browser to download the file
+              schema:
+                type: string
+                example: 'attachment; filename="best-trainers.csv"'
+            Content-Type:
+              schema:
+                type: string
+                example: 'text/csv; charset=utf-8'
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+              example: |-
+                Trainer,Trainer Total Stats,Pokémon Name,Nickname,Level,Pokémon Stats Sum
+                Ash Ketchum,1128,bulbasaur,Fluffy,25,564
+                Ash Ketchum,1128,charmander,Charmy,20,564
+                Gary Oak,490,squirtle,Squirt,30,490
+
 servers:
-  - url: http://localhost:3000
+- url: http://localhost:3000

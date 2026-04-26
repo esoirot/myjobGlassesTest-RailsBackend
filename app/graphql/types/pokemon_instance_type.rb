@@ -20,11 +20,12 @@ module Types
     field :type_names, [ String ],                 null: false
 
     # Own instance fields
-    field :nickname,    String,  null: false
-    field :level,       Integer, null: false
-    field :exp,         Integer, null: false
-    field :is_custom,   Boolean, null: false
-    field :artwork_url, String,  null: false
+    field :nickname,     String,  null: false
+    field :level,        Integer, null: false
+    field :exp,          Integer, null: false
+    field :is_custom,    Boolean, null: false
+    field :artwork_url,  String,  null: false
+    field :total_stats,  Integer, null: false, description: "Sum of all computed stat values at current level"
 
     def poke_id   = object.poke_id   || object.pokemon_base&.poke_id
     def name      = object.name      || object.pokemon_base&.name
@@ -48,7 +49,8 @@ module Types
       end
     end
 
-    def is_custom = object.custom?
+    def is_custom   = object.custom?
+    def total_stats = object.total_stats
 
     # Computed stats at current level; uses own stats if set, else base stats, else []
     def stats = object.computed_stats

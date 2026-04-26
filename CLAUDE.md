@@ -29,7 +29,7 @@ rails server                                           # http://localhost:3000
 
 ## Architecture
 
-Rails 8.1 API-only app. Single GraphQL endpoint at `POST /graphql`. No REST routes. Swagger UI at `/api-docs`.
+Rails 8.1 API-only app. Primary endpoint: `POST /graphql` (GraphQL). REST endpoint: `GET /api/v1/trainers/top_stats` (CSV export). Swagger UI at `/api-docs`.
 
 ### Two separate concerns
 
@@ -51,6 +51,7 @@ Query entry points on `QueryType`:
 - `pokemonInstances(first:, after:, last:, before:, search:, nickname:, pokemonType:, pokeIdGt:, pokeIdLt:, levelGt:, levelLt:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` does an OR match on base Pokémon name and instance nickname (`search_name_or_nickname` scope); `nickname` filters by instance nickname only (partial match)
 - `trainer(id: ID!)` — fetch a single Trainer by Relay global ID; returns null if not found
 - `trainers(first:, after:, last:, before:, search:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` filters by trainer name (partial match); `sortBy` accepts `TrainerSortFieldType` (`ID`, `NAME`)
+- `topTrainers(limit: Int)` — returns `[TrainerType!]!` sorted by `totalRosterStats` DESC (highest first); `limit` is optional; sorting is done in Ruby after eager loading (`includes roster -> pokemon_instances -> pokemon_base + custom_artwork_attachment`)
 
 Mutations on `MutationType`:
 - `createPokemonInstance(pokemonBaseId:, nickname:, level:, exp:, name:, slug:, pokeId:, height:, weight:, imageUrl:, stats:, types:, typeNames:)` — creates a new instance; `pokemonBaseId` is optional — omit to create a custom instance (no PokemonBase link); all own-field arguments are optional and store values directly on the instance row. **`pokeId` auto-assignment for custom instances**: any client-provided `pokeId` is overwritten with `PokemonInstance.where(pokemon_base_id: nil).maximum(:poke_id).to_i + 1` (first custom instance gets 1; sequence is isolated from base-linked instance poke_ids). Base-linked instances store the client-provided value unchanged.
@@ -70,8 +71,8 @@ Input types for mutations:
 
 Types:
 - `PokemonBaseType` — implements `NodeType`; fields: `pokeId`, `name`, `slug`, `weight`, `height`, `imageUrl`, `stats`, `typeNames`, `permalink` (virtual: `"/pokemon/#{slug}"`)
-- `PokemonInstanceType` — implements `NodeType`; each base-derived field (`pokeId`, `name`, `slug`, `weight`, `height`, `permalink`, `typeNames`) resolves from the instance's own column first, then falls back to the linked PokemonBase; `typeNames` returns `[]` when neither own nor base data is available; `stats` returns computed level-scaled values using `effective_stats` (own stats > base stats > `[]`); own fields: `isCustom` (Boolean), `nickname` (computed — see below), `level`, `exp`, `artworkUrl`
-- `TrainerType` — implements `NodeType`; fields: `name: String!`, `imageUrl: String` (null when no image attached; resolved via `rails_blob_url` from included `url_helpers`), `roster: RosterType!`
+- `PokemonInstanceType` — implements `NodeType`; each base-derived field (`pokeId`, `name`, `slug`, `weight`, `height`, `permalink`, `typeNames`) resolves from the instance's own column first, then falls back to the linked PokemonBase; `typeNames` returns `[]` when neither own nor base data is available; `stats` returns computed level-scaled values using `effective_stats` (own stats > base stats > `[]`); own fields: `isCustom` (Boolean), `nickname` (computed — see below), `level`, `exp`, `artworkUrl`, `totalStats: Int!` (sum of all `base_stat` values from `computed_stats`)
+- `TrainerType` — implements `NodeType`; fields: `name: String!`, `imageUrl: String` (null when no image attached; resolved via `rails_blob_url` from included `url_helpers`), `roster: RosterType!`, `totalRosterStats: Int!` (sum of all roster members' `total_stats`; delegated to `Trainer#total_roster_stats`)
 - `RosterType` — implements `NodeType`; fields: `trainer: TrainerType!`, `pokemonInstances: [PokemonInstanceType!]!` (plain list, no pagination — bounded to 6), `memberCount: Int!`
 - `PokemonStatType` — `name` (from `stat.name` nested key), `baseStat`
 - `PokemonSortFieldType` (enum) — `POKE_ID`, `NAME`, `WEIGHT`, `HEIGHT`, `STAT_HP`, `STAT_ATTACK`, `STAT_DEFENSE`, `STAT_SPECIAL_ATTACK`, `STAT_SPECIAL_DEFENSE`, `STAT_SPEED`
@@ -102,6 +103,21 @@ stat = base_stat + floor( (level - 1) × (base_stat / 50.0 + total_base_stats / 
 Where `total_base_stats` = sum of all `base_stat` values on the linked PokemonBase ("combined individual value"). At level 1, growth = 0 so `computed_stats` equals the raw base stats exactly. Stats never drop below PokemonBase values.
 
 This formula intentionally omits **Individual Values (IVs)** (per-stat hidden values 0–31) and **Effort Values (EVs)** (training boosts) from the real Pokémon stat formula. Both are documented as future extension points in `documentation/planified_things/pokemon_instance_stats.md`.
+
+**`PokemonInstance#total_stats`** — sum of all `base_stat` values from `computed_stats` (level-scaled). Returns 0 for instances with no stats.
+
+**`Trainer#total_roster_stats`** — sums `total_stats` across all roster members. Returns 0 for trainers with an empty roster. Used by `topTrainers` query and the CSV export.
+
+### REST API
+
+**`GET /api/v1/trainers/top_stats`** (`Api::V1::TrainersController#top_stats`) — CSV export of trainers ranked by total roster stats.
+- Query param: `limit` (optional integer) — caps the number of trainers returned (same ranking logic as `topTrainers`)
+- Response: `Content-Type: text/csv`, `Content-Disposition: attachment; filename="best-trainers.csv"`
+- Columns: `Trainer`, `Trainer Total Stats`, `Pokémon Name`, `Nickname`, `Level`, `Pokémon Stats Sum`
+- One row per roster member per trainer; trainers ordered by `total_roster_stats` DESC; trainers with empty rosters emit a single row with nil Pokémon columns
+- Nickname follows the same display logic as `PokemonInstanceType#nickname` (stored nickname → "custom pokémon" if artwork attached → base name → "custom pokémon")
+- Eager loads `roster -> pokemon_instances -> [:pokemon_base, :custom_artwork_attachment]` to avoid N+1 queries
+- Spec: `spec/integration/trainers_spec.rb` (rswag)
 
 ### lib autoloading
 

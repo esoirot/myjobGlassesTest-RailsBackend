@@ -10,6 +10,10 @@ class Trainer < ApplicationRecord
 
   scope :search_by_name, ->(q) { q.present? ? where("name LIKE ?", "%#{q}%") : all }
 
+  def total_roster_stats
+    roster&.pokemon_instances&.sum(&:total_stats) || 0
+  end
+
   SORTABLE_COLUMNS = %w[id name].freeze
 
   def self.apply_sort(field, direction)

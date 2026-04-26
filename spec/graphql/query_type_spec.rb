@@ -155,6 +155,66 @@ RSpec.describe "GraphQL QueryType" do
   end
 
   # ---------------------------------------------------------------------------
+  # topTrainers
+  # ---------------------------------------------------------------------------
+
+  describe "topTrainers" do
+    def make_stats(hp:, attack:)
+      [
+        { "stat" => { "name" => "hp" },     "base_stat" => hp },
+        { "stat" => { "name" => "attack" }, "base_stat" => attack }
+      ]
+    end
+
+    let!(:base_a) { create_pokemon(poke_id: 1, name: "bulbasaur",  slug: "bulbasaur",  stats: make_stats(hp: 45, attack: 49)) }
+    let!(:base_b) { create_pokemon(poke_id: 4, name: "charmander", slug: "charmander", stats: make_stats(hp: 39, attack: 52)) }
+
+    let!(:trainer_low)  { Trainer.create!(name: "Low")  }
+    let!(:trainer_high) { Trainer.create!(name: "High") }
+
+    before do
+      # trainer_low: one weak member (total_stats = 45+49 = 94 at level 1)
+      PokemonInstance.create!(pokemon_base: base_a, level: 1).tap do |i|
+        trainer_low.roster.add_pokemon(i)
+      end
+      # trainer_high: one stronger member (total_stats = 39+52 = 91) but at level 10
+      # level 10 growth on base_b: total_base = 91, hp growth = floor(9*(39/50+91/100)) = floor(9*1.69) = 15
+      #   attack growth = floor(9*(52/50+91/100)) = floor(9*1.95) = 17
+      # total_stats = (39+15)+(52+17) = 54+69 = 123
+      PokemonInstance.create!(pokemon_base: base_b, level: 10).tap do |i|
+        trainer_high.roster.add_pokemon(i)
+      end
+    end
+
+    it "returns trainers sorted by total_roster_stats DESC" do
+      result = execute("{ topTrainers { name totalRosterStats } }")
+      data = result.dig("data", "topTrainers")
+      expect(data.map { |t| t["name"] }).to eq(%w[High Low])
+      expect(data[0]["totalRosterStats"]).to be > data[1]["totalRosterStats"]
+    end
+
+    it "respects the limit argument" do
+      result = execute("{ topTrainers(limit: 1) { name } }")
+      expect(result.dig("data", "topTrainers").size).to eq(1)
+      expect(result.dig("data", "topTrainers", 0, "name")).to eq("High")
+    end
+
+    it "returns totalStats on pokemonInstances" do
+      result = execute("{ topTrainers(limit: 1) { roster { pokemonInstances { totalStats } } } }")
+      total = result.dig("data", "topTrainers", 0, "roster", "pokemonInstances", 0, "totalStats")
+      expect(total).to be_a(Integer)
+      expect(total).to be > 0
+    end
+
+    it "returns 0 totalRosterStats for a trainer with an empty roster" do
+      empty_trainer = Trainer.create!(name: "Empty")
+      result = execute("{ topTrainers { name totalRosterStats } }")
+      empty_data = result.dig("data", "topTrainers").find { |t| t["name"] == "Empty" }
+      expect(empty_data["totalRosterStats"]).to eq(0)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # PokemonInstance queries
   # ---------------------------------------------------------------------------
 

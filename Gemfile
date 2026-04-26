@@ -55,3 +55,4 @@ end
 
 gem "graphql"
 gem "apollo_upload_server", "~> 2.1"
+gem "csv"
