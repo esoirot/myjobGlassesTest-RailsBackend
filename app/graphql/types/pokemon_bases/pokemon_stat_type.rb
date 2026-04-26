@@ -2,7 +2,7 @@
 
 module Types
   module PokemonBases
-    class PokemonStatType < Types::BaseObject
+    class PokemonStatType < Types::Bases::BaseObject
       description "A single stat value for a Pokémon"
 
       field :name,      String,  null: false

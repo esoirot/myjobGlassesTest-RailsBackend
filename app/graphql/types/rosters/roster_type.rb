@@ -2,7 +2,7 @@
 
 module Types
   module Rosters
-    class RosterType < Types::BaseObject
+    class RosterType < Types::Bases::BaseObject
       implements Types::NodeType
       description "A Trainer's team of up to 6 PokémonInstances"
 

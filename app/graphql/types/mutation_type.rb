@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Types
-  class MutationType < Types::BaseObject
+  class MutationType < Types::Bases::BaseObject
     field :create_pokemon_instance,         mutation: Mutations::PokemonInstances::CreatePokemonInstance
     field :update_pokemon_instance,         mutation: Mutations::PokemonInstances::UpdatePokemonInstance
     field :delete_pokemon_instance,         mutation: Mutations::PokemonInstances::DeletePokemonInstance

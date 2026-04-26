@@ -2,7 +2,7 @@
 
 module Types
   module PokemonBases
-    class PokemonBaseType < Types::BaseObject
+    class PokemonBaseType < Types::Bases::BaseObject
       implements Types::NodeType
       description "A Pokémon"
 

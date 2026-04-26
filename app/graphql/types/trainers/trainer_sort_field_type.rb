@@ -2,7 +2,7 @@
 
 module Types
   module Trainers
-    class TrainerSortFieldType < Types::BaseEnum
+    class TrainerSortFieldType < Types::Bases::BaseEnum
       description "Fields available for sorting the Trainer list"
 
       value "ID",   value: "id",   description: "Sort by database ID"

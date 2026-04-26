@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Types
-  class QueryType < Types::BaseObject
+  class QueryType < Types::Bases::BaseObject
     # -------------------------------------------------------
     # Node interface
     # -------------------------------------------------------

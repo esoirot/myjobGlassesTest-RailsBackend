@@ -2,7 +2,7 @@
 
 module Types
   module PokemonInstances
-    class PokemonInstanceSortFieldType < Types::BaseEnum
+    class PokemonInstanceSortFieldType < Types::Bases::BaseEnum
       description "Fields available for sorting the PokemonInstance list"
 
       value "POKE_ID",              value: "poke_id",        description: "Sort by Pokédex ID"

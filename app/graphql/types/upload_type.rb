@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Types
-  class UploadType < Types::BaseScalar
+  class UploadType < Types::Bases::BaseScalar
     description "File upload via multipart/form-data (Apollo Upload spec)"
 
     def self.coerce_input(value, _ctx)

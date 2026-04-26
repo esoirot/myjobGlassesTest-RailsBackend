@@ -2,9 +2,9 @@
 
 module Mutations
   class BaseMutation < GraphQL::Schema::RelayClassicMutation
-    argument_class Types::BaseArgument
-    field_class Types::BaseField
-    input_object_class Types::BaseInputObject
-    object_class Types::BaseObject
+    argument_class Types::Bases::BaseArgument
+    field_class Types::Bases::BaseField
+    input_object_class Types::Bases::BaseInputObject
+    object_class Types::Bases::BaseObject
   end
 end

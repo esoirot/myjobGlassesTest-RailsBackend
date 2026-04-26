@@ -15,8 +15,8 @@ module Mutations
       argument :height,          Integer,                   required: false, description: "Height (decimetres)"
       argument :weight,          Integer,                   required: false, description: "Weight (hectograms)"
       argument :image_url,       String,                    required: false, description: "Default artwork URL"
-      argument :stats,           [ Types::StatInputType ],  required: false, description: "Base stats array"
-      argument :types,           [ Types::TypeInputType ],  required: false, description: "Type entries array"
+      argument :stats,           [ Types::PokemonBases::StatInputType ],  required: false, description: "Base stats array"
+      argument :types,           [ Types::PokemonBases::TypeInputType ],  required: false, description: "Type entries array"
       argument :type_names,      String,                    required: false, description: "Comma-separated type names (e.g. fire,flying)"
 
       field :pokemon_instance, Types::PokemonInstances::PokemonInstanceType, null: true

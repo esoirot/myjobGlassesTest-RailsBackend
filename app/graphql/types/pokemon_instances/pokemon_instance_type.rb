@@ -2,7 +2,7 @@
 
 module Types
   module PokemonInstances
-    class PokemonInstanceType < Types::BaseObject
+    class PokemonInstanceType < Types::Bases::BaseObject
       include Rails.application.routes.url_helpers
 
       implements Types::NodeType

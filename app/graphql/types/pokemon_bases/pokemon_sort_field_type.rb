@@ -2,7 +2,7 @@
 
 module Types
   module PokemonBases
-    class PokemonSortFieldType < Types::BaseEnum
+    class PokemonSortFieldType < Types::Bases::BaseEnum
       description "Fields available for sorting the Pokémon list"
 
       value "POKE_ID",              value: "poke_id",         description: "Sort by Pokédex ID"

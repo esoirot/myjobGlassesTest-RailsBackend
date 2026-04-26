@@ -2,7 +2,7 @@
 
 module Types
   module Trainers
-    class TrainerType < Types::BaseObject
+    class TrainerType < Types::Bases::BaseObject
       include Rails.application.routes.url_helpers
 
       implements Types::NodeType

@@ -34,8 +34,8 @@ SQLite3
 
 ## Setup Instructions
 1. Clone the repository
-git clone <repo-url>
-cd pokemon_importer
+git clone https://github.com/esoirot/myjobGlassesTest-RailsBackend.git
+cd myjobGlassesTest-RailsBackend
 
 2. Install dependencies
 bundle install
