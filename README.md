@@ -214,7 +214,8 @@ A `PokemonInstance` is a user-owned Pokémon. It can be linked to a `PokemonBase
 | `level` | Int | Default 1 |
 | `exp` | Int | Default 0 |
 | `nickname` | String | Stored value → `"custom pokémon"` (if artwork attached) → base/own name |
-| `stats` | [PokemonStat] | Level-scaled; falls back to base stats; `[]` when neither is available |
+| `stats` | [PokemonStat] | Level-scaled via growth formula; falls back to base stats; `[]` when neither is available |
+| `rawStats` | [PokemonStat] | Raw stored base stats before level scaling — same as input `stats`; use for edit-form pre-fill |
 | `artworkUrl` | String | Custom upload → own `imageUrl` → base `imageUrl` → `/images/default.jpg` |
 | `name` | String | Own value if set, else from PokemonBase |
 | `slug` | String | Own value if set, else from PokemonBase |

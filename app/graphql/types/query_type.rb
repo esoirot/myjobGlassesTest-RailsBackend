@@ -96,6 +96,7 @@ module Types
         .filter_level_lt(level_lt)
         .not_in_any_roster(not_in_any_roster)
         .apply_sort(sort_by, sort_direction)
+        .preload(:pokemon_base, custom_artwork_attachment: :blob)
     end
 
     # -------------------------------------------------------
@@ -122,6 +123,7 @@ module Types
       Trainer
         .search_by_name(search)
         .apply_sort(sort_by, sort_direction)
+        .preload(image_attachment: :blob, roster: { pokemon_instances: [ :pokemon_base, custom_artwork_attachment: :blob ] })
     end
 
     field :top_trainers, [ Types::Trainers::TrainerType ], null: false,
@@ -131,7 +133,7 @@ module Types
 
     def top_trainers(limit: nil)
       trainers = Trainer
-        .includes(roster: { pokemon_instances: [ :pokemon_base, :custom_artwork_attachment ] })
+        .includes(image_attachment: :blob, roster: { pokemon_instances: [ :pokemon_base, custom_artwork_attachment: :blob ] })
         .sort_by { |t| -t.total_roster_stats }
       limit ? trainers.first(limit) : trainers
     end

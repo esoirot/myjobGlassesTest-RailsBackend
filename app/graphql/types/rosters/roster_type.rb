@@ -10,7 +10,7 @@ module Types
       field :pokemon_instances, [ Types::PokemonInstances::PokemonInstanceType ], null: false
       field :member_count,      Integer,                      null: false
 
-      def member_count = object.pokemon_instances.count
+      def member_count = object.pokemon_instances.size
     end
   end
 end

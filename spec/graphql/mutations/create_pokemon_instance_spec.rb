@@ -114,7 +114,7 @@ RSpec.describe "Mutations::CreatePokemonInstance" do
           }) {
             pokemonInstance {
               id isCustom nickname name slug pokeId height weight
-              artworkUrl typeNames stats { name baseStat }
+              artworkUrl typeNames stats { name baseStat } rawStats { name baseStat }
             }
           }
         }
@@ -171,6 +171,16 @@ RSpec.describe "Mutations::CreatePokemonInstance" do
       stats = result.dig("data", "createPokemonInstance", "pokemonInstance", "stats")
       hp = stats.find { |s| s["name"] == "hp" }["baseStat"]
       expect(hp).to eq(62)
+    end
+
+    it "rawStats returns the raw input values unchanged (not computed)" do
+      result = execute(mutation_with_own_fields, variables: {
+        level: 2,
+        stats: [ { statName: "hp", baseStat: 60 }, { statName: "attack", baseStat: 40 } ]
+      })
+      raw_stats = result.dig("data", "createPokemonInstance", "pokemonInstance", "rawStats")
+      hp_raw = raw_stats.find { |s| s["name"] == "hp" }["baseStat"]
+      expect(hp_raw).to eq(60)
     end
   end
 

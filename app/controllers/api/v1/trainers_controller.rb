@@ -7,7 +7,7 @@ module Api
     class TrainersController < ApplicationController
       def top_stats
         trainers = Trainer
-          .includes(roster: { pokemon_instances: [ :pokemon_base, :custom_artwork_attachment ] })
+          .includes(image_attachment: :blob, roster: { pokemon_instances: [ :pokemon_base, custom_artwork_attachment: :blob ] })
           .sort_by { |t| -t.total_roster_stats }
 
         csv_data = CSV.generate(headers: true) do |csv|

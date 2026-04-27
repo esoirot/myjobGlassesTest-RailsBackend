@@ -18,6 +18,7 @@ module Types
 
       # Always non-null (empty array when neither own nor base data is available)
       field :stats,      [ Types::PokemonBases::PokemonStatType ], null: false
+      field :raw_stats,  [ Types::PokemonBases::PokemonStatType ], null: false, description: "Raw base stats as stored (before level-based computation)"
       field :type_names, [ String ],                 null: false
 
       # Own instance fields
@@ -55,6 +56,9 @@ module Types
 
       # Computed stats at current level; uses own stats if set, else base stats, else []
       def stats = object.computed_stats
+
+      # Raw base stats before level computation; uses own stats if set, else base stats, else []
+      def raw_stats = object.effective_stats
 
       # Nickname display: stored value → "custom pokémon" if artwork attached → base name → "custom pokémon"
       def nickname

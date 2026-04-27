@@ -1,4 +1,5 @@
 require "rails_helper"
+require "support/query_counter"
 
 RSpec.describe "GraphQL QueryType" do
   def execute(query_str, variables: {})
@@ -19,6 +20,8 @@ RSpec.describe "GraphQL QueryType" do
     }
     PokemonBase.create!(defaults.merge(attrs))
   end
+
+  include QueryCounter
 
   describe "pokemon(slug:)" do
     it "returns the matching Pokémon" do
@@ -244,6 +247,16 @@ RSpec.describe "GraphQL QueryType" do
       expect(hp["baseStat"]).to be > 45
     end
 
+    it "rawStats returns the raw base values unchanged while stats returns level-scaled values" do
+      result = execute("{ pokemonInstance(id: \"#{gid}\") { stats { name baseStat } rawStats { name baseStat } } }")
+      stats     = result.dig("data", "pokemonInstance", "stats")
+      raw_stats = result.dig("data", "pokemonInstance", "rawStats")
+      hp_computed = stats.find     { |s| s["name"] == "hp" }["baseStat"]
+      hp_raw      = raw_stats.find { |s| s["name"] == "hp" }["baseStat"]
+      expect(hp_raw).to eq(45)                  # raw = stored base stat from PokemonBase
+      expect(hp_computed).to be > hp_raw        # computed grows with level
+    end
+
     context "custom instance (no PokemonBase)" do
       let!(:custom_inst) { PokemonInstance.create!(level: 1, nickname: "Origino") }
       let(:custom_gid) { custom_inst.to_gid_param }
@@ -255,6 +268,11 @@ RSpec.describe "GraphQL QueryType" do
         expect(data["stats"]).to eq([])
         expect(data["artworkUrl"]).to include("/images/default.jpg")
         expect(data["name"]).to be_nil
+      end
+
+      it "returns empty rawStats when no stats are stored" do
+        result = execute("{ pokemonInstance(id: \"#{custom_gid}\") { rawStats { name baseStat } } }")
+        expect(result.dig("data", "pokemonInstance", "rawStats")).to eq([])
       end
 
       it "shows 'custom pokémon' nickname when no nickname stored and no artwork" do
@@ -352,6 +370,73 @@ RSpec.describe "GraphQL QueryType" do
         result = execute("{ pokemonInstance(id: \"#{inst.to_gid_param}\") { artworkUrl } }")
         expect(result.dig("data", "pokemonInstance", "artworkUrl"))
           .to eq("https://example.com/own.png")
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # N+1 regression tests
+  # ---------------------------------------------------------------------------
+
+  describe "N+1 query prevention" do
+    let(:base_stats) do
+      [
+        { "stat" => { "name" => "hp" },     "base_stat" => 45 },
+        { "stat" => { "name" => "attack" }, "base_stat" => 49 }
+      ]
+    end
+
+    def make_base(n)
+      create_pokemon(poke_id: n, name: "pokemon-#{n}", slug: "pokemon-#{n}", stats: base_stats)
+    end
+
+    def make_trainer_with_instances(name, base, count: 2)
+      trainer = Trainer.create!(name: name)
+      count.times { trainer.roster.add_pokemon(PokemonInstance.create!(pokemon_base: base, level: 5)) }
+      trainer
+    end
+
+    describe "trainers connection" do
+      it "does not issue queries proportional to the number of trainers" do
+        base = make_base(1)
+        3.times { |i| make_trainer_with_instances("Trainer #{i}", base) }
+
+        query = <<~GQL
+          { trainers { nodes { name totalRosterStats
+              roster { memberCount pokemonInstances { name stats { name baseStat } artworkUrl nickname } }
+          } } }
+        GQL
+
+        q_count = count_queries { execute(query) }
+        # Without fix: 1 + 3 (rosters) + 3 (instances) + 6 (bases) + 6 (artwork checks) ≈ 19+
+        # With fix: bounded set of batch queries regardless of N
+        expect(q_count).to be <= 12
+      end
+    end
+
+    describe "pokemonInstances connection" do
+      it "does not issue queries proportional to the number of instances" do
+        base = make_base(1)
+        4.times { PokemonInstance.create!(pokemon_base: base, level: 5) }
+
+        query = "{ pokemonInstances { nodes { name stats { name baseStat } artworkUrl nickname typeNames } } }"
+
+        q_count = count_queries { execute(query) }
+        # Without fix: 1 + 4 (bases) + 4 (artwork checks) = 9+
+        # With fix: bounded set of batch queries
+        expect(q_count).to be <= 8
+      end
+    end
+
+    describe "topTrainers" do
+      it "does not issue queries proportional to the number of trainers" do
+        base = make_base(1)
+        3.times { |i| make_trainer_with_instances("Top #{i}", base) }
+
+        query = "{ topTrainers { name totalRosterStats roster { memberCount pokemonInstances { name artworkUrl } } } }"
+
+        q_count = count_queries { execute(query) }
+        expect(q_count).to be <= 12
       end
     end
   end

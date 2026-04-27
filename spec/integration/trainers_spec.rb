@@ -65,10 +65,10 @@ RSpec.describe "GET /api/v1/trainers/top_stats.csv", type: :request do
         end
       end
 
-      response "200", "CSV — with limit=1" do
+      response "200", "CSV — trainer with empty roster emits a nil-Pokémon row" do
         schema type: :string, format: :binary
 
-        let(:limit) { 1 }
+        let(:limit) { nil }
 
         before do
           base = make_base
@@ -80,7 +80,12 @@ RSpec.describe "GET /api/v1/trainers/top_stats.csv", type: :request do
         run_test! do |response|
           rows = CSV.parse(response.body, headers: true)
           trainer_names = rows.map { |r| r["Trainer"] }.uniq
-          expect(trainer_names.size).to eq(1)
+          # limit parameter was removed from the controller (all trainers are always returned)
+          expect(trainer_names).to include("Solo", "Empty")
+
+          empty_row = rows.find { |r| r["Trainer"] == "Empty" }
+          expect(empty_row["Pokémon Name"]).to be_nil
+          expect(empty_row["Level"]).to be_nil
         end
       end
     end

@@ -48,10 +48,10 @@ Query entry points on `QueryType`:
 - `pokemon(slug: String!)` — fetch a single Pokémon by slug; returns null if not found
 - `pokemons(first:, after:, last:, before:, search:, pokemonType:, pokeIdGt:, pokeIdLt:, sortBy:, sortDirection:)` — Relay cursor-paginated list with optional name search, type filter, poke_id range filters, and sorting
 - `pokemonInstance(id: ID!)` — fetch a single PokemonInstance by Relay global ID; returns null if not found
-- `pokemonInstances(first:, after:, last:, before:, search:, nickname:, pokemonType:, pokeIdGt:, pokeIdLt:, levelGt:, levelLt:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` does an OR match on base Pokémon name and instance nickname (`search_name_or_nickname` scope); `nickname` filters by instance nickname only (partial match)
+- `pokemonInstances(first:, after:, last:, before:, search:, nickname:, pokemonType:, pokeIdGt:, pokeIdLt:, levelGt:, levelLt:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` does an OR match on base Pokémon name and instance nickname (`search_name_or_nickname` scope); `nickname` filters by instance nickname only (partial match); resolver appends `.preload(:pokemon_base, custom_artwork_attachment: :blob)` to batch-load associations for the page
 - `trainer(id: ID!)` — fetch a single Trainer by Relay global ID; returns null if not found
-- `trainers(first:, after:, last:, before:, search:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` filters by trainer name (partial match); `sortBy` accepts `TrainerSortFieldType` (`ID`, `NAME`)
-- `topTrainers(limit: Int)` — returns `[TrainerType!]!` sorted by `totalRosterStats` DESC (highest first); `limit` is optional; sorting is done in Ruby after eager loading (`includes roster -> pokemon_instances -> pokemon_base + custom_artwork_attachment`)
+- `trainers(first:, after:, last:, before:, search:, sortBy:, sortDirection:)` — Relay cursor-paginated list; `search` filters by trainer name (partial match); `sortBy` accepts `TrainerSortFieldType` (`ID`, `NAME`); resolver appends `.preload(image_attachment: :blob, roster: { pokemon_instances: [:pokemon_base, custom_artwork_attachment: :blob] })` to batch-load the full association chain for the page
+- `topTrainers(limit: Int)` — returns `[TrainerType!]!` sorted by `totalRosterStats` DESC (highest first); `limit` is optional; sorting is done in Ruby after eager loading (`includes image_attachment: :blob, roster -> pokemon_instances -> [:pokemon_base, custom_artwork_attachment: :blob]`)
 
 Mutations on `MutationType`:
 - `createPokemonInstance(pokemonBaseId:, nickname:, level:, exp:, name:, slug:, pokeId:, height:, weight:, imageUrl:, stats:, types:, typeNames:)` — creates a new instance; `pokemonBaseId` is optional — omit to create a custom instance (no PokemonBase link); all own-field arguments are optional and store values directly on the instance row. **`pokeId` auto-assignment for custom instances**: any client-provided `pokeId` is overwritten with `PokemonInstance.where(pokemon_base_id: nil).maximum(:poke_id).to_i + 1` (first custom instance gets 1; sequence is isolated from base-linked instance poke_ids). Base-linked instances store the client-provided value unchanged.
@@ -73,7 +73,7 @@ Types:
 - `PokemonBaseType` — implements `NodeType`; fields: `pokeId`, `name`, `slug`, `weight`, `height`, `imageUrl`, `stats`, `typeNames`, `permalink` (virtual: `"/pokemon/#{slug}"`)
 - `PokemonInstanceType` — implements `NodeType`; each base-derived field (`pokeId`, `name`, `slug`, `weight`, `height`, `permalink`, `typeNames`) resolves from the instance's own column first, then falls back to the linked PokemonBase; `typeNames` returns `[]` when neither own nor base data is available; `stats` returns computed level-scaled values using `effective_stats` (own stats > base stats > `[]`); own fields: `isCustom` (Boolean), `nickname` (computed — see below), `level`, `exp`, `artworkUrl`, `totalStats: Int!` (sum of all `base_stat` values from `computed_stats`)
 - `TrainerType` — implements `NodeType`; fields: `name: String!`, `imageUrl: String` (null when no image attached; resolved via `rails_blob_url` from included `url_helpers`), `roster: RosterType!`, `totalRosterStats: Int!` (sum of all roster members' `total_stats`; delegated to `Trainer#total_roster_stats`)
-- `RosterType` — implements `NodeType`; fields: `trainer: TrainerType!`, `pokemonInstances: [PokemonInstanceType!]!` (plain list, no pagination — bounded to 6), `memberCount: Int!`
+- `RosterType` — implements `NodeType`; fields: `trainer: TrainerType!`, `pokemonInstances: [PokemonInstanceType!]!` (plain list, no pagination — bounded to 6), `memberCount: Int!` (uses `.size` so it reads from the in-memory association when preloaded, avoiding a COUNT query)
 - `PokemonStatType` — `name` (from `stat.name` nested key), `baseStat`
 - `PokemonSortFieldType` (enum) — `POKE_ID`, `NAME`, `WEIGHT`, `HEIGHT`, `STAT_HP`, `STAT_ATTACK`, `STAT_DEFENSE`, `STAT_SPECIAL_ATTACK`, `STAT_SPECIAL_DEFENSE`, `STAT_SPEED`
 - `PokemonInstanceSortFieldType` (enum) — all of the above plus `LEVEL`, `NICKNAME`, `EXP`
@@ -116,8 +116,30 @@ This formula intentionally omits **Individual Values (IVs)** (per-stat hidden va
 - Columns: `Trainer`, `Trainer Total Stats`, `Pokémon Name`, `Nickname`, `Level`, `Pokémon Stats Sum`
 - One row per roster member per trainer; trainers ordered by `total_roster_stats` DESC; trainers with empty rosters emit a single row with nil Pokémon columns
 - Nickname follows the same display logic as `PokemonInstanceType#nickname` (stored nickname → "custom pokémon" if artwork attached → base name → "custom pokémon")
-- Eager loads `roster -> pokemon_instances -> [:pokemon_base, :custom_artwork_attachment]` to avoid N+1 queries
+- Eager loads `image_attachment: :blob, roster -> pokemon_instances -> [:pokemon_base, custom_artwork_attachment: :blob]` to avoid N+1 queries; blob must be included (not just the attachment) so `rails_blob_url` can generate URLs without extra queries
+- `limit` parameter accepted by Swagger but **not applied** in the controller — all trainers are always returned (removed in commit `458aba8`)
 - Spec: `spec/integration/trainers_spec.rb` (rswag)
+
+### N+1 query prevention
+
+Two complementary strategies are used — keep both in sync when adding new resolvers or associations:
+
+**1. SQL-level (filtering & sorting)** — `PokemonInstance` scopes (`search_name_or_nickname`, `filter_by_type`, `filter_poke_id_gt`, `filter_poke_id_lt`) and `apply_sort` use `LEFT JOIN pokemon_bases` + `COALESCE` so fallback logic runs in a single query with no per-row association loads.
+
+**2. Resolver-level preloading (list queries)** — list resolvers in `QueryType` append `preload`/`includes` so all associations needed by field resolvers are batch-loaded once for the page:
+
+| Resolver | Preloaded associations |
+|---|---|
+| `pokemon_instances` | `:pokemon_base`, `custom_artwork_attachment: :blob` |
+| `trainers` | `image_attachment: :blob`, `roster: { pokemon_instances: [:pokemon_base, custom_artwork_attachment: :blob] }` |
+| `top_trainers` | same as `trainers` (via `includes`) |
+| REST `top_stats` | same as `top_trainers` (via `includes`) |
+
+`preload` is used instead of `includes` on `pokemon_instances` and `trainers` to avoid conflicts with the `LEFT JOIN`s already added by active filter scopes. `preload` always issues separate IN-query batches regardless of existing joins.
+
+`GraphQL::Dataloader` is enabled on the schema but no custom `DataLoader::Source` classes exist — batch loading is handled entirely by resolver-level preloads instead.
+
+N+1 regression tests live in `spec/graphql/query_type_spec.rb` under `"N+1 query prevention"`, using the `QueryCounter` helper from `spec/support/query_counter.rb`. Each test asserts a fixed query-count ceiling for a multi-record scenario.
 
 ### lib autoloading
 

@@ -55,6 +55,7 @@ RSpec.describe "Mutations::UpdatePokemonInstance" do
           pokemonInstance {
             name slug pokeId height weight artworkUrl typeNames
             stats { name baseStat }
+            rawStats { name baseStat }
           }
         }
       }
@@ -141,6 +142,15 @@ RSpec.describe "Mutations::UpdatePokemonInstance" do
       })
       stats = result.dig("data", "updatePokemonInstance", "pokemonInstance", "stats")
       expect(stats.first["baseStat"]).to be >= 80
+    end
+
+    it "rawStats returns the raw base values as stored (not computed)" do
+      result = execute(full_mutation, variables: {
+        id:    instance_gid,
+        stats: [ { statName: "hp", baseStat: 80 } ]
+      })
+      raw_stats = result.dig("data", "updatePokemonInstance", "pokemonInstance", "rawStats")
+      expect(raw_stats.first["baseStat"]).to eq(80)
     end
   end
 

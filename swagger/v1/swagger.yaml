@@ -121,8 +121,10 @@ paths:
                   `typeNames`) resolve from the instance's own columns first, then fall back to the
                   linked `PokemonBase`. `stats` are level-scaled via the growth formula.
                   `totalStats` is the sum of all scaled `baseStat` values.
+                  `rawStats` returns the raw stored base stat values (before level scaling) — use
+                  this when pre-filling the edit form for custom Pokémon.
                 value:
-                  query: '{ pokemonInstance(id: "<relay-gid>") { id isCustom nickname level exp artworkUrl name slug pokeId weight height permalink typeNames totalStats stats { name baseStat } } }'
+                  query: '{ pokemonInstance(id: "<relay-gid>") { id isCustom nickname level exp artworkUrl name slug pokeId weight height permalink typeNames totalStats stats { name baseStat } rawStats { name baseStat } } }'
 
               query_pokemon_instances:
                 summary: "Query · pokemonInstances — paginated list (all filters + notInAnyRoster)"
@@ -236,8 +238,9 @@ paths:
 
                   `pokeId` is **auto-assigned**: `max(custom instance poke_ids) + 1`.
                   Any client-provided `pokeId` is overwritten. `isCustom` is `true`.
+                  `rawStats` mirrors the input `stats` values unchanged (no level scaling).
                 value:
-                  query: 'mutation CreateCustom($nickname: String, $level: Int, $name: String, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!]) { createPokemonInstance(input: { nickname: $nickname, level: $level, name: $name, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types }) { pokemonInstance { id isCustom nickname name pokeId height weight artworkUrl typeNames totalStats stats { name baseStat } } } }'
+                  query: 'mutation CreateCustom($nickname: String, $level: Int, $name: String, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!]) { createPokemonInstance(input: { nickname: $nickname, level: $level, name: $name, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types }) { pokemonInstance { id isCustom nickname name pokeId height weight artworkUrl typeNames totalStats stats { name baseStat } rawStats { name baseStat } } } }'
                   variables:
                     nickname: "Dragonite Jr"
                     level: 1
@@ -281,7 +284,7 @@ paths:
                   | `types` | `[TypeInput!]` | Own types override |
                   | `clearCustomArtwork` | `Boolean` | `true` → purge uploaded artwork, set `image_url` to null |
                 value:
-                  query: 'mutation UpdateInstance($id: ID!, $nickname: String, $level: Int, $exp: Int, $name: String, $slug: String, $pokeId: Int, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!], $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, nickname: $nickname, level: $level, exp: $exp, name: $name, slug: $slug, pokeId: $pokeId, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id nickname level exp name slug pokeId height weight artworkUrl typeNames totalStats stats { name baseStat } } } }'
+                  query: 'mutation UpdateInstance($id: ID!, $nickname: String, $level: Int, $exp: Int, $name: String, $slug: String, $pokeId: Int, $height: Int, $weight: Int, $imageUrl: String, $typeNames: String, $stats: [StatInput!], $types: [TypeInput!], $clearCustomArtwork: Boolean) { updatePokemonInstance(input: { id: $id, nickname: $nickname, level: $level, exp: $exp, name: $name, slug: $slug, pokeId: $pokeId, height: $height, weight: $weight, imageUrl: $imageUrl, typeNames: $typeNames, stats: $stats, types: $types, clearCustomArtwork: $clearCustomArtwork }) { pokemonInstance { id nickname level exp name slug pokeId height weight artworkUrl typeNames totalStats stats { name baseStat } rawStats { name baseStat } } } }'
                   variables:
                     id: "<relay-gid>"
                     level: 50
@@ -604,6 +607,19 @@ paths:
                           baseStat: 105
                         - name: speed
                           baseStat: 81
+                        rawStats:
+                        - name: hp
+                          baseStat: 45
+                        - name: attack
+                          baseStat: 49
+                        - name: defense
+                          baseStat: 49
+                        - name: special-attack
+                          baseStat: 65
+                        - name: special-defense
+                          baseStat: 65
+                        - name: speed
+                          baseStat: 45
 
                 query_pokemon_instances:
                   summary: "Response · pokemonInstances"
@@ -806,6 +822,11 @@ paths:
                             baseStat: 91
                           - name: attack
                             baseStat: 134
+                          rawStats:
+                          - name: hp
+                            baseStat: 91
+                          - name: attack
+                            baseStat: 134
 
                 mutation_update_instance:
                   summary: "Response · updatePokemonInstance"
@@ -840,6 +861,19 @@ paths:
                             baseStat: 176
                           - name: speed
                             baseStat: 135
+                          rawStats:
+                          - name: hp
+                            baseStat: 45
+                          - name: attack
+                            baseStat: 49
+                          - name: defense
+                            baseStat: 49
+                          - name: special-attack
+                            baseStat: 65
+                          - name: special-defense
+                            baseStat: 65
+                          - name: speed
+                            baseStat: 45
 
                 mutation_delete_instance:
                   summary: "Response · deletePokemonInstance"
