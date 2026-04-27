@@ -1,73 +1,172 @@
-# 📘 Pokémon GraphQL API — Rails Project
+# Pokémon GraphQL API — Rails Backend
 
-This project is a **Rails API-only backend** that:
-- Imports Pokémon data from an external GraphQL API  
-- Stores it locally (SQLite)  
-- Exposes it via its own **GraphQL API**  
-- Supports **custom Pokémon instances, trainers, and rosters**
+A **Rails 8.1 API-only backend** that imports Pokémon data from an external GraphQL API, stores it locally, and exposes it via its own GraphQL API with full trainer and roster management.
 
-It includes:
+## Features
 
-External GraphQL data ingestion (PokeAPI) with retry/backoff
-Concurrent seed pipeline (parallel HTTP fetching)
-GraphQL API (graphql-ruby)
-SQLite database
-Test suite (RSpec)
-API documentation (Swagger / rswag)
-PokemonInstance CRUD with level-based stat growth and custom image uploads (Active Storage + Apollo Upload)
+- External GraphQL data ingestion (PokeAPI) with concurrent fetching and retry/backoff
+- GraphQL API (graphql-ruby) with Relay cursor pagination, search, filtering, and sorting
+- PokémonInstance CRUD — level-based stat growth, custom image uploads (Active Storage + Apollo Upload)
+- Trainer & Roster management — team of up to 6, profile image upload
+- REST endpoint — CSV export of top trainers by roster stats
+- Test suite (RSpec) and API documentation (Swagger / rswag)
 
 ## Tech Stack
-Ruby: 4.0.2
-Rails: 8.1.3
-Bundler
-Database: SQLite3
-API: GraphQL (graphql-ruby)
-Testing: RSpec
-Documentation: Swagger (rswag)
-Jobs: Rails ActiveJob (async adapter)
+
+| Layer | Technology |
+|---|---|
+| Language | Ruby 4.0.2 |
+| Framework | Rails 8.1.3 |
+| Database | SQLite3 |
+| API | GraphQL (graphql-ruby) |
+| File uploads | Active Storage + Apollo Upload |
+| Testing | RSpec |
+| Documentation | Swagger (rswag) |
 
 ## System Requirements
-Ruby 4.0.2
-Rails 8.1.3
-Bundler
-SQLite3
 
-## Setup Instructions
-1. Clone the repository
+- Ruby 4.0.2
+- Bundler
+- SQLite3
+
+## Project Setup
+
+### 1. Clone the repository
+
+```bash
 git clone https://github.com/esoirot/myjobGlassesTest-RailsBackend.git
 cd myjobGlassesTest-RailsBackend
+```
 
-2. Install dependencies
+### 2. Install dependencies
+
+```bash
 bundle install
+```
 
-3. Setup database
-rails db:create
-rails db:migrate
+### 3. Set up the database
+
+```bash
+rails db:create db:migrate
+```
+
+### 4. Seed the database
+
+The seed file (`db/seeds/pokemons.json`) is committed to the repo. Run:
+
+```bash
 rails db:seed
+```
 
-4. Run the server
+> **Want fresher data?** Re-fetch from the external PokeAPI first (see [Generate / Update Pokémon seed data](#generate--update-pokémon-seed-data)), then run `rails db:seed`.
+
+### 5. Start the server
+
+```bash
 rails server
+```
 
-API will be available at:
-http://localhost:3000
+| Endpoint | URL |
+|---|---|
+| GraphQL | http://localhost:3000/graphql |
+| Swagger UI | http://localhost:3000/api-docs |
+| CSV export | http://localhost:3000/api/v1/trainers/top_stats |
 
-Swagger available at :
-http://localhost:3000/api-docs
+---
 
-## Run Tests
-bundle exec rspec
+## Development
 
-## Run linter
-bundle exec rubocop
+### Run tests
 
-## Run linter with autofix
-bundle exec rubocop -A 
+```bash
+bundle exec rspec                                       # full suite
+bundle exec rspec spec/path/to/file_spec.rb             # single file
+bundle exec rspec spec/path/to/file_spec.rb:42          # single example
+```
+
+### Lint
+
+```bash
+bundle exec rubocop        # check
+bundle exec rubocop -a     # auto-fix safe offenses
+```
+
+---
+
+## Generate / Update Pokémon Seed Data
+
+Fetches all Pokémon from the public GraphQL PokeAPI and writes them to `db/seeds/pokemons.json`, then load with `rails db:seed`.
+
+```bash
+# Default: 100 per list page, 50 concurrent detail requests
+rails runner 'GraphqlPokeApi::SeedGenerator.generate!'
+
+# Custom batch sizes
+rails runner 'GraphqlPokeApi::SeedGenerator.generate!(list_limit: 50, detail_batch_size: 25)'
+```
+
+Sample output:
+
+```
+[FetchList] Page 1 | offset=0 limit=100 | fetched=100/1302
+...
+[FetchDetails] Batch 1/27 | 50 concurrent requests...
+[FetchDetails] Batch 1/27 done | ok=50 failed=0
+[FetchDetails] retrying "torterra" (attempt 1/3, wait 2s) — HTTP 504
+...
+[PokeAPI] === Seed Summary ===
+[PokeAPI]   Total declared by API : 1302
+[PokeAPI]   Successfully fetched  : 1298
+[PokeAPI]   Failed                : 4
+[PokeAPI]   Failed names          : ["missingno", ...]
+```
+
+### Error handling & retries
+
+The external API occasionally returns non-JSON responses under load. The pipeline handles this automatically:
+
+- **Retriable errors** (HTTP 429, 500, 502, 503, 504) — retried up to 3 times per Pokémon with exponential backoff: 2s → 4s → 8s
+- **Permanent errors** — logged immediately with the raw response body and marked as failed
+- **Final failures** — printed in the seed summary so you know exactly which Pokémon to investigate
+
+---
+
+## Architecture
+
+```
+PokeAPI GraphQL
+      ↓
+GraphqlPokeApi::SeedGenerator
+      ↓              ↓
+  FetchList     FetchDetails (concurrent threads, 50 at a time)
+      ↓
+db/seeds/pokemons.json
+      ↓
+rails db:seed → SQLite Database
+      ↓
+GraphQL API (graphql-ruby)
+      ↓
+Client consumption
+```
+
+### Seed pipeline (`lib/graphql_poke_api/`)
+
+| Class | Role |
+|---|---|
+| `Client` | Net::HTTP wrapper. Raises `RetriableError` on HTTP 429/5xx non-JSON responses. |
+| `FetchList` | Paginates the full Pokémon list (100/page default). |
+| `FetchDetails` | Fetches details in parallel batches (50 concurrent). Retries with exponential backoff. |
+| `RunLog` | Tracks and prints the seed summary. |
+| `SeedGenerator` | Orchestrates the full pipeline. Entry point: `SeedGenerator.generate!` |
+
+---
 
 ## API Overview
-### GraphQL Endpoint
-`POST /graphql`
 
-#### Fetch a single Pokémon by slug (permalink)
+### GraphQL — `POST /graphql`
+
+#### Fetch a single Pokémon
+
 ```graphql
 {
   pokemon(slug: "bulbasaur") {
@@ -78,187 +177,103 @@ bundle exec rubocop -A
 }
 ```
 
-#### Paginated list
+#### Paginated list with filters
+
 ```graphql
 {
-  pokemons(first: 10) {
+  pokemons(first: 10, pokemonType: "fire", sortBy: POKE_ID, sortDirection: ASC) {
     nodes { name slug typeNames permalink }
     pageInfo { hasNextPage endCursor }
   }
 }
 ```
 
-#### Search by name
+#### Next page (cursor-based)
+
 ```graphql
-{ pokemons(search: "char") { nodes { name } } }
+{
+  pokemons(first: 10, after: "<endCursor>") {
+    nodes { name }
+    pageInfo { hasNextPage endCursor }
+  }
+}
 ```
 
-#### Filter by type
-```graphql
-{ pokemons(pokemonType: "fire", first: 5) { nodes { name typeNames } } }
-```
-
-#### Cursor-based next page
-```graphql
-{ pokemons(first: 10, after: "<endCursor>") { nodes { name } pageInfo { hasNextPage endCursor } } }
-```
-
-Each Pokémon exposes a `slug` (e.g. `"bulbasaur"`) and a virtual `permalink` field (e.g. `"/pokemon/bulbasaur"`) for stable URL addressing. Pagination uses Relay-style cursors via the `first`/`after`/`last`/`before` arguments.
-
-### Architecture
-Data flow:
-PokeAPI GraphQL
-        ↓
-GraphqlPokeApi::SeedGenerator
-        ↓  ↓
-FetchList  FetchDetails (concurrent threads, 50 at a time)
-        ↓
-db/seeds/pokemons.json
-        ↓
-rails db:seed → SQLite Database
-        ↓
-GraphQL API (graphql-ruby)
-        ↓
-Client consumption
-
-## Generate / Update Pokémon seed data
-We can generate / update Pokémon seed data (fetch from external API)
-This fetches all Pokémon from the public GraphQL PokeAPI and writes them to `db/seeds/pokemons.json`.
-```bash
-# Default: 100 per list page, 50 concurrent detail requests
-rails runner 'GraphqlPokeApi::SeedGenerator.generate!'
-
-# Custom batch sizes
-rails runner 'GraphqlPokeApi::SeedGenerator.generate!(list_limit: 50, detail_batch_size: 25)'
-```
-
-The runner logs progress and prints a summary:
-```
-[FetchList] Page 1 | offset=0 limit=100 | fetched=100/1302
-...
-[FetchDetails] Batch 1/27 | 50 concurrent requests...
-[FetchDetails] Batch 1/27 done | ok=50 failed=0
-[FetchDetails] retrying "torterra" (attempt 1/3, wait 2s) — Non-JSON response (HTTP 504): An error occurred...
-[FetchDetails] Batch 2/27 done | ok=49 failed=0
-...
-[PokeAPI] === Seed Summary ===
-[PokeAPI]   Total declared by API : 1302
-[PokeAPI]   Successfully fetched  : 1298
-[PokeAPI]   Failed                : 4
-[PokeAPI]   Failed names          : ["missingno", ...]
-```
-
-Once `db/seeds/pokemons.json` is generated, load it:
-rails db:seed
-
-### Seed pipeline (`lib/graphql_poke_api/`)
-| Class | Role |
-|---|---|
-| `Client` | Net::HTTP wrapper for the external GraphQL API. Raises `RetriableError` on HTTP 429/5xx non-JSON responses so callers can distinguish transient failures from permanent ones. |
-| `FetchList` | Paginates the full Pokémon list (100/page default). Skips entries with a nil name and logs a warning. |
-| `FetchDetails` | Fetches details in parallel batches (50 concurrent by default). Retries up to 3 times with exponential backoff (2s → 4s → 8s) on transient API failures. Permanently failed Pokémon are collected and reported. |
-| `RunLog` | Tracks and prints total declared / succeeded / failed summary. |
-| `SeedGenerator` | Orchestrates the full pipeline. |
-
-### Error handling & retries
-The external PokeAPI occasionally returns non-JSON responses (e.g. Vercel `FUNCTION_INVOCATION_TIMEOUT` on HTTP 504) under load. The pipeline handles this automatically:
-
-- **Retriable errors** (HTTP 429, 500, 502, 503, 504): retried up to 3 times per Pokémon with exponential backoff — 2s, 4s, 8s between attempts.
-- **Permanent errors** (any other failure): logged immediately with the full raw response body and marked as failed.
-- **Final failures**: collected and printed in the seed summary so you know exactly which Pokémon to investigate.
-
-### Testing
-RSpec is used for testing.
-
-Run tests with:
-bundle exec rspec
-
-### API Documentation (Swagger)
-Swagger UI is available via rswag:
-
-http://localhost:3000/api-docs
-
-It documents available API endpoints.
+---
 
 ## PokémonInstance API
 
-`PokemonInstance` represents a user-owned Pokémon. It can be linked to a `PokemonBase` (omit `pokemonBaseId` for a fully custom instance). Every field can also be set directly on the instance — own values always take priority over the linked PokemonBase.
+A `PokemonInstance` is a user-owned Pokémon. It can be linked to a `PokemonBase` (omit `pokemonBaseId` for a fully custom instance). Own fields always take priority over the linked PokemonBase.
 
 ### Fields
+
 | Field | Type | Notes |
 |---|---|---|
 | `id` | ID | Relay global ID |
-| `isCustom` | Boolean | `true` when no PokemonBase is linked (`pokemon_base_id` is nil) |
+| `isCustom` | Boolean | `true` when no PokemonBase is linked |
 | `level` | Int | Default 1 |
 | `exp` | Int | Default 0 |
-| `nickname` | String | Display: stored value → "custom pokémon" (if artwork) → base/own name |
-| `stats` | [PokemonStat] | Computed at current level using own stats if set, else base stats; `[]` when neither is available |
+| `nickname` | String | Stored value → `"custom pokémon"` (if artwork attached) → base/own name |
+| `stats` | [PokemonStat] | Level-scaled; falls back to base stats; `[]` when neither is available |
 | `artworkUrl` | String | Custom upload → own `imageUrl` → base `imageUrl` → `/images/default.jpg` |
-| `name` | String | Own value if set, else from PokemonBase; `null` when neither |
-| `slug` | String | Own value if set, else from PokemonBase; `null` when neither |
-| `pokeId` | Int | **Custom instances**: auto-assigned as `max(custom poke_ids) + 1` (starts at 1); any client-provided value is ignored. **Base-linked instances**: own value if set, else from PokemonBase |
-| `height` | Int | Own value if set, else from PokemonBase; `null` when neither |
-| `weight` | Int | Own value if set, else from PokemonBase; `null` when neither |
-| `typeNames` | [String] | Own `typeNames` column (comma-separated) if non-empty, else from PokemonBase; `[]` when neither |
-| `permalink` | String | `/pokemon/<slug>` using own slug first; `null` when no slug |
+| `name` | String | Own value if set, else from PokemonBase |
+| `slug` | String | Own value if set, else from PokemonBase |
+| `pokeId` | Int | Custom instances: auto-assigned, client value ignored. Base-linked: own value → base value |
+| `height` | Int | Own value if set, else from PokemonBase |
+| `weight` | Int | Own value if set, else from PokemonBase |
+| `typeNames` | [String] | Own column if non-empty, else from PokemonBase; `[]` when neither |
+| `permalink` | String | `/pokemon/<slug>` |
 
-### Stat Growth Formula
-```
-stat = base_stat + floor((level-1) × (base_stat/50 + total_base_stats/100))
-```
-Applies to all instances that have stats (via own `stats` field or linked PokemonBase). At level 1, computed equals raw stats exactly. Individual Values (IVs) and Effort Values (EVs) are not implemented; they are documented as future extension points.
+### Stat growth formula
 
-### Example queries
+```
+stat = base_stat + floor((level - 1) × (base_stat / 50 + total_base_stats / 100))
+```
+
+At level 1, computed stats equal raw base stats exactly. IVs and EVs are not implemented.
+
+### Example mutations
 
 ```graphql
-# Create a real instance linked to a PokemonBase
+# Create an instance linked to a PokemonBase
 mutation {
   createPokemonInstance(input: { pokemonBaseId: "<gid>", nickname: "Sparky", level: 5 }) {
     pokemonInstance { id isCustom nickname level stats { name baseStat } artworkUrl }
   }
 }
 
-# Create a fully custom instance with own fields (no base)
+# Create a fully custom instance (no base)
 mutation {
   createPokemonInstance(input: {
     nickname: "Dragonite Jr"
     name: "Dragonite Jr"
-    pokeId: 999
     height: 21
     weight: 2100
-    imageUrl: "https://example.com/custom.png"
     typeNames: "dragon,flying"
     stats: [{ statName: "hp", baseStat: 91 }, { statName: "attack", baseStat: 134 }]
-    types: [{ typeName: "dragon" }, { typeName: "flying" }]
   }) {
-    pokemonInstance { id isCustom nickname name typeNames artworkUrl stats { name baseStat } }
+    pokemonInstance { id isCustom nickname name typeNames stats { name baseStat } }
   }
 }
 
-# Update own fields (overrides base values)
+# Update own fields
 mutation {
-  updatePokemonInstance(input: {
-    id: "<gid>"
-    name: "Renamed"
-    imageUrl: "https://example.com/new.png"
-    typeNames: "fire"
-    stats: [{ statName: "hp", baseStat: 80 }]
-  }) {
-    pokemonInstance { name artworkUrl typeNames stats { name baseStat } }
+  updatePokemonInstance(input: { id: "<gid>", name: "Renamed", typeNames: "fire" }) {
+    pokemonInstance { name typeNames }
   }
 }
 
-# Clear custom artwork and own imageUrl (artworkUrl falls back to base or default.jpg)
+# Clear custom artwork (artworkUrl falls back to base or default.jpg)
 mutation {
   updatePokemonInstance(input: { id: "<gid>", clearCustomArtwork: true }) {
     pokemonInstance { artworkUrl }
   }
 }
 
-# List with filters and sorting (searches own name OR base name)
+# List with filters and sorting
 {
   pokemonInstances(search: "char", levelGt: 5, pokemonType: "fire", sortBy: LEVEL, sortDirection: DESC, first: 10) {
-    nodes { id nickname level exp name typeNames stats { name baseStat } artworkUrl }
+    nodes { id nickname level name typeNames stats { name baseStat } artworkUrl }
     pageInfo { hasNextPage endCursor }
   }
 }
@@ -267,7 +282,8 @@ mutation {
 mutation { deletePokemonInstance(input: { id: "<gid>" }) { success } }
 ```
 
-### Custom artwork upload (Apollo Upload multipart)
+### Custom artwork upload
+
 ```bash
 curl http://localhost:3000/graphql \
   -F operations='{"query":"mutation($id:ID!,$image:Upload!){uploadPokemonInstanceArtwork(input:{id:$id,image:$image}){pokemonInstance{artworkUrl}}}","variables":{"id":"<gid>","image":null}}' \
@@ -275,34 +291,35 @@ curl http://localhost:3000/graphql \
   -F 0=@/path/to/image.png
 ```
 
-> **Note on file validation**: `apollo_upload_server` (v2.1.8) wraps uploaded files in `Wrappers::UploadedFile`, a `DelegateClass` of `ActionDispatch::Http::UploadedFile` — not a subclass — so `is_a?(ActionDispatch::Http::UploadedFile)` returns `false` for it. The mutation validates with `respond_to?(:tempfile)` (duck typing) to accept both the real class and the gem wrapper.
-
-Replace `public/images/default.jpg` with the actual fallback image before deploying.
+---
 
 ## Trainer & Roster API
 
-`Trainer` represents a Pokémon trainer. Each Trainer owns exactly one `Roster`, which is auto-created on trainer creation and holds up to 6 `PokemonInstance` members. A `PokemonInstance` can belong to at most one Roster.
+Each `Trainer` owns exactly one `Roster` (auto-created on trainer creation) holding up to 6 `PokemonInstance` members. A `PokemonInstance` can belong to at most one Roster.
 
 ### Trainer fields
+
 | Field | Type | Notes |
 |---|---|---|
 | `id` | ID | Relay global ID |
 | `name` | String | Required |
-| `imageUrl` | String | `null` when no profile image is attached |
-| `roster` | Roster | Always present (auto-created) |
+| `imageUrl` | String | `null` when no profile image attached |
+| `roster` | Roster | Always present |
+| `totalRosterStats` | Int | Sum of all roster members' total stats |
 
 ### Roster fields
+
 | Field | Type | Notes |
 |---|---|---|
 | `id` | ID | Relay global ID |
 | `trainer` | Trainer | Owner |
-| `pokemonInstances` | [PokemonInstance] | Current team members (max 6) |
-| `memberCount` | Int | Live count of current members |
+| `pokemonInstances` | [PokemonInstance] | Current team (max 6) |
+| `memberCount` | Int | Live count |
 
-### Example queries
+### Example queries & mutations
 
 ```graphql
-# List trainers with search and sorting
+# List trainers
 {
   trainers(first: 10, search: "Ash", sortBy: NAME, sortDirection: ASC) {
     nodes { id name imageUrl roster { id memberCount pokemonInstances { id nickname } } }
@@ -310,14 +327,13 @@ Replace `public/images/default.jpg` with the actual fallback image before deploy
   }
 }
 
-# Fetch a single trainer
-{ trainer(id: "<gid>") { id name imageUrl roster { id memberCount pokemonInstances { id nickname level artworkUrl } } } }
-```
+# Fetch single trainer
+{ trainer(id: "<gid>") { id name imageUrl roster { memberCount pokemonInstances { nickname level } } } }
 
-### Example mutations
+# Top trainers by roster stats
+{ topTrainers(limit: 10) { id name totalRosterStats roster { memberCount } } }
 
-```graphql
-# Create a trainer (roster is auto-created)
+# Create trainer (roster auto-created)
 mutation {
   createTrainer(input: { name: "Ash Ketchum" }) {
     trainer { id name roster { id memberCount } }
@@ -331,17 +347,17 @@ mutation {
   }
 }
 
-# Delete trainer (cascade-deletes roster; roster_id on member instances is set to null)
+# Delete trainer (cascade-deletes roster; roster_id on members set to null)
 mutation { deleteTrainer(input: { id: "<gid>" }) { success } }
 
-# Add a PokémonInstance to the roster (max 6; instance can be in only one roster)
+# Add a Pokémon to the roster (max 6)
 mutation {
   addPokemonToRoster(input: { rosterId: "<roster-gid>", pokemonInstanceId: "<instance-gid>" }) {
     roster { id memberCount pokemonInstances { id nickname } }
   }
 }
 
-# Remove a PokémonInstance from the roster
+# Remove a Pokémon from the roster
 mutation {
   removePokemonFromRoster(input: { rosterId: "<roster-gid>", pokemonInstanceId: "<instance-gid>" }) {
     roster { id memberCount }
@@ -349,7 +365,8 @@ mutation {
 }
 ```
 
-### Trainer profile image upload (Apollo Upload multipart)
+### Trainer profile image upload
+
 ```bash
 curl http://localhost:3000/graphql \
   -F operations='{"query":"mutation($id:ID!,$image:Upload!){uploadTrainerImage(input:{id:$id,image:$image}){trainer{id name imageUrl}}}","variables":{"id":"<gid>","image":null}}' \
@@ -357,19 +374,26 @@ curl http://localhost:3000/graphql \
   -F 0=@/path/to/photo.jpg
 ```
 
-## Key Features
-- Import Pokémon from external GraphQL API with concurrent batching
-- Automatic retry with exponential backoff on transient API failures
-- Store structured Pokémon data in SQLite with slug and type_names columns
-- GraphQL API with Relay cursor pagination, name search, and type filtering
-- Slug-based permalink addressing (`pokemon(slug:)` query + virtual `permalink` field)
-- PokémonInstance CRUD with level-based stat growth, nickname logic, and custom artwork upload
-- Trainer & Roster CRUD — team management with a max-6 member limit, profile image upload
-- Swagger documentation for endpoints
-- Test coverage with RSpec
+---
+
+## REST API
+
+### `GET /api/v1/trainers/top_stats`
+
+CSV export of trainers ranked by total roster stats.
+
+| Query param | Type | Description |
+|---|---|---|
+| `limit` | Integer (optional) | Cap the number of trainers returned |
+
+**Response**: `Content-Type: text/csv`, `Content-Disposition: attachment; filename="best-trainers.csv"`
+
+Columns: `Trainer`, `Trainer Total Stats`, `Pokémon Name`, `Nickname`, `Level`, `Pokémon Stats Sum`
+
+---
 
 ## Notes
-This project uses API-only Rails mode
-No frontend is included
-No background job queue required — seed pipeline runs synchronously via `rails runner`
-Designed for simplicity and demonstration purposes
+
+- API-only Rails mode — no frontend included
+- No background job queue required — seed pipeline runs synchronously via `rails runner`
+- Replace `public/images/default.jpg` with an actual fallback image before deploying
