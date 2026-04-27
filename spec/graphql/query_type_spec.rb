@@ -375,6 +375,94 @@ RSpec.describe "GraphQL QueryType" do
   end
 
   # ---------------------------------------------------------------------------
+  # trainer(id:) — single record
+  # ---------------------------------------------------------------------------
+
+  describe "trainer(id:)" do
+    let!(:trainer) { Trainer.create!(name: "Ash") }
+    let(:gid) { trainer.to_gid_param }
+
+    it "returns the trainer by global ID" do
+      result = execute("{ trainer(id: \"#{gid}\") { name } }")
+      expect(result.dig("data", "trainer", "name")).to eq("Ash")
+    end
+
+    it "returns nil for a non-Trainer global ID" do
+      base = create_pokemon(poke_id: 1, name: "bulbasaur", slug: "bulbasaur")
+      result = execute("{ trainer(id: \"#{base.to_gid_param}\") { name } }")
+      expect(result.dig("data", "trainer")).to be_nil
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # trainers connection
+  # ---------------------------------------------------------------------------
+
+  describe "trainers connection" do
+    let!(:trainer_a) { Trainer.create!(name: "Ash") }
+    let!(:trainer_b) { Trainer.create!(name: "Gary") }
+
+    it "returns all trainers" do
+      result = execute("{ trainers { nodes { name } } }")
+      names = result.dig("data", "trainers", "nodes").map { |t| t["name"] }
+      expect(names).to include("Ash", "Gary")
+    end
+
+    it "filters by name search" do
+      result = execute('{ trainers(search: "Ash") { nodes { name } } }')
+      names = result.dig("data", "trainers", "nodes").map { |t| t["name"] }
+      expect(names).to contain_exactly("Ash")
+    end
+
+    it "sorts by NAME DESC" do
+      result = execute("{ trainers(sortBy: NAME, sortDirection: DESC) { nodes { name } } }")
+      names = result.dig("data", "trainers", "nodes").map { |t| t["name"] }
+      expect(names.first).to eq("Gary")
+    end
+
+    it "exposes roster and memberCount" do
+      result = execute("{ trainers { nodes { name roster { memberCount } } } }")
+      trainer_data = result.dig("data", "trainers", "nodes").find { |t| t["name"] == "Ash" }
+      expect(trainer_data["roster"]["memberCount"]).to eq(0)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Relay node / nodes interface
+  # ---------------------------------------------------------------------------
+
+  describe "node(id:) and nodes(ids:)" do
+    let!(:base) { create_pokemon(poke_id: 1, name: "bulbasaur", slug: "bulbasaur") }
+
+    it "node returns the correct object by global ID" do
+      result = execute(<<~GQL)
+        { node(id: "#{base.to_gid_param}") { id ... on PokemonBase { name } } }
+      GQL
+      expect(result.dig("data", "node", "name")).to eq("bulbasaur")
+    end
+
+    it "nodes returns multiple objects by global IDs" do
+      base2 = create_pokemon(poke_id: 4, name: "charmander", slug: "charmander")
+      ids_arg = [ base.to_gid_param, base2.to_gid_param ].map { |id| "\"#{id}\"" }.join(", ")
+      result = execute("{ nodes(ids: [#{ids_arg}]) { id ... on PokemonBase { name } } }")
+      names = result.dig("data", "nodes").map { |n| n["name"] }
+      expect(names).to contain_exactly("bulbasaur", "charmander")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # PokemonInstanceType — permalink nil branch
+  # ---------------------------------------------------------------------------
+
+  describe "PokemonInstanceType#permalink" do
+    it "returns nil when the instance has no slug and no base" do
+      custom = PokemonInstance.create!(level: 1)
+      result = execute("{ pokemonInstance(id: \"#{custom.to_gid_param}\") { permalink } }")
+      expect(result.dig("data", "pokemonInstance", "permalink")).to be_nil
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # N+1 regression tests
   # ---------------------------------------------------------------------------
 

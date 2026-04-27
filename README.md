@@ -393,6 +393,39 @@ Columns: `Trainer`, `Trainer Total Stats`, `Pokémon Name`, `Nickname`, `Level`,
 
 ---
 
+## N+1 Query Prevention
+
+### Why not `GraphQL::Dataloader`?
+
+graphql-ruby ships with `GraphQL::Dataloader`, a lazy-batching system where each field resolver declares which objects it needs and the runtime coalesces those requests before executing them. To use it you write a `Source` class per association, then call `dataloader.with(MySource).load(id)` inside every field that touches a related record. It pays off when queries are deeply nested and the client selects fields unpredictably — you only load what was actually requested.
+
+This codebase has a different shape:
+
+- List resolvers always return a bounded page (Relay cursor pagination), so the full association set needed for that page is known at resolver time.
+- Filter and sort scopes already add `LEFT JOIN pokemon_bases` to the query, so a separate per-object base lookup would be redundant.
+- Active Storage requires loading both the attachment record and the blob record to generate a URL — batching that across two hops in a Source class adds complexity with little gain.
+
+Writing Source classes for every association (PokemonBase, Roster, PokemonInstances per roster, attachment + blob) would produce more code than it replaces and would still need to be kept in sync with the preload chains whenever a new association is added.
+
+### What we do instead
+
+**Resolver-level `preload` / `includes`** — each list resolver loads the full association chain for the page in one pass before any field resolvers run:
+
+| Resolver | Preloaded associations |
+|---|---|
+| `pokemon_instances` | `:pokemon_base`, `custom_artwork_attachment: :blob` |
+| `trainers` | `image_attachment: :blob`, `roster: { pokemon_instances: [:pokemon_base, custom_artwork_attachment: :blob] }` |
+| `top_trainers` | same as `trainers` (via `includes`, sorted in Ruby) |
+| REST `top_stats` | same as `top_trainers` |
+
+`preload` is used instead of `includes` on `pokemon_instances` and `trainers` to avoid conflicts with the `LEFT JOIN`s already added by filter scopes (`includes` with an existing join triggers a single mega-query that can produce wrong counts). `preload` always issues separate `IN (...)` batches regardless of existing joins.
+
+**SQL-level fallback logic** — scopes and `apply_sort` use `COALESCE(pokemon_instances.col, pokemon_bases.col)` so own-field-first priority is resolved in a single query rather than per-object in Ruby.
+
+N+1 regression tests live in `spec/graphql/query_type_spec.rb` under `"N+1 query prevention"` and assert fixed query-count ceilings for multi-record scenarios using the `QueryCounter` helper in `spec/support/query_counter.rb`.
+
+---
+
 ## Notes
 
 - API-only Rails mode — no frontend included

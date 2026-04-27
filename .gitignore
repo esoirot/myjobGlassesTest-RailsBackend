@@ -34,3 +34,6 @@
 # SQLite databases (explicit safety)
 db/*.sqlite3
 db/*.sqlite3-journal
+
+# SimpleCov coverage reports
+/coverage

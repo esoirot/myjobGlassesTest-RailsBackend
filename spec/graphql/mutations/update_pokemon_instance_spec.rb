@@ -88,6 +88,16 @@ RSpec.describe "Mutations::UpdatePokemonInstance" do
     expect(result["errors"]).not_to be_nil
   end
 
+  it "returns an error when the instance no longer exists" do
+    ghost = PokemonInstance.create!(level: 1)
+    gid   = ghost.to_gid_param
+    ghost.delete
+
+    result = execute(mutation, variables: { id: gid, nickname: "Ghost" })
+    expect(result["errors"]).not_to be_nil
+    expect(result["errors"].first["message"]).to include("not found")
+  end
+
   context "updating own base fields" do
     it "sets own name, slug, pokeId, height, weight" do
       result = execute(full_mutation, variables: {
